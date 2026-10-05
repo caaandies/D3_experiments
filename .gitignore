@@ -1,0 +1,8 @@
+.venv/
+data/
+logs/
+output_dir/
+temp/
+__pycache__/
+*.npy
+*.pyc
