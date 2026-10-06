@@ -16,5 +16,7 @@ do
     fi
 done
 
-# process.py reads ../meta_<category>.json and ../<category>.json and writes ./{info,train,valid,test}
-(cd data/Amazon && python ../../code/process.py --category ${CATEGORY})
+# process.py reads ../meta_<category>.json and ../<category>.json and writes ./{info,train,valid,test}.
+# Absolute script path: data may be a symlink, so a relative ../../code would resolve physically.
+PROCESS=$(pwd)/code/process.py
+(cd data/Amazon && python ${PROCESS} --category ${CATEGORY})
