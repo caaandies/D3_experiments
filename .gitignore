@@ -1,5 +1,5 @@
 .venv/
-data/
+data
 logs/
 output_dir/
 temp/

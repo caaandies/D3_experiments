@@ -1,13 +1,15 @@
-for category in "Toys_and_Games" "Sports_and_Outdoors" "CDs_and_Vinyl" "Video_Games" "Books"
+# Decoding Matters inference: length_penalty 0 + the text-free assistant (e.g. SASRec) logits.
+# <LOGITS_DIR>/<category>.npy must be [n_test_rows, n_items]; row i = row i of the test csv.
+# GUIDANCE_SCALE is alpha of Eq. 7. With 1.0 evaluate.py ignores the assistant entirely, so it is required.
+# Usage: LOGITS_DIR=./sasrec_logits GUIDANCE_SCALE=0.5 CATEGORIES="Sports_and_Outdoors" bash evaluate2.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+source ./eval_common.sh
+LOGITS_DIR=${LOGITS_DIR:?set LOGITS_DIR}
+GUIDANCE_SCALE=${GUIDANCE_SCALE:?set GUIDANCE_SCALE (alpha)}
+
+for category in ${CATEGORIES:-Toys_and_Games Sports_and_Outdoors CDs_and_Vinyl Video_Games Books}
 do
-    python ./code/split.py --input_path ${test_file} --output_path ./temp/${category}_base
-    cudalist="0 1 2 3 4 5 6 7"
-    for i in ${cudalist}
-    do
-        echo $i
-        CUDA_VISIBLE_DEVICES=$i python ./code/evaluate.py --base_model ./output_dir/${category}/ --train_file ${train_file} --info_file ${info_file} --category ${category} --test_data_path ./temp/${category}_base/${i}.csv --result_json_data ./temp/${category}_base/${i}.json --length_penalty 0.0 --logits_file YOUR_LOGITS_FILE_PATH &
-    done
-    wait
-    python ./code/merge.py --input_path ./temp/${category}_base --output_path ./output_dir/${category}/final_result.json
-    python ./code/calc.py --path ./output_dir/${category}/final_result.json --item_path ${info_file}
+    run_eval ${category} d3_a${GUIDANCE_SCALE} --length_penalty 0.0 \
+        --logits_file ${LOGITS_DIR}/${category}.npy --guidance_scale ${GUIDANCE_SCALE}
 done

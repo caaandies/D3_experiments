@@ -1,0 +1,11 @@
+torch==2.4.1
+transformers==4.44.2
+accelerate<1
+huggingface_hub<1
+datasets
+fire
+loguru
+pandas
+numpy
+tqdm
+sentencepiece

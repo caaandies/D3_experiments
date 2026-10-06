@@ -6,22 +6,21 @@ This is the raw implementation of our paper **[Decoding Matters: Addressing Ampl
 To reproduce our results, you need to conduct the following pipeline.
 
 ```bash
-# Take the book dataset as an example
-# Download the dataset
-wget https://datarepo.eng.ucsd.edu/mcauley_group/data/amazon_v2/categoryFiles/Books.json.gz
-wget wget https://datarepo.eng.ucsd.edu/mcauley_group/data/amazon_v2/metaFiles2/meta_Books.json.gz
-# Unzip
-gunzip Books.json.gz
-gunzip meta_Books.json.gz
-# Preprocess
-python ./code/preprocess.py --category "Books"
-# Train
-bash run.sh  # You only need to change the category parameter in script
+# All commands run from this directory, with a Python env from requirements.txt active.
+# Download + preprocess one category (the original datarepo.eng.ucsd.edu links are dead,
+# prepare_data.sh uses the mcauleylab.ucsd.edu mirror and runs code/process.py)
+bash prepare_data.sh Sports_and_Outdoors
+# Train (optional, released checkpoints can be put in ./output_dir/<category>/ instead)
+BASE_MODEL=/path/to/Qwen2-0.5B CATEGORIES="Sports_and_Outdoors" bash run.sh
 # Inference and Evaluate
-bash evaluate.sh
+CATEGORIES="Sports_and_Outdoors" bash evaluate.sh
 # Decoding Matters Inference (Our Methods) and Evaluate
-bash evaluate2.sh # You need to specify your logits file in the script
+LOGITS_DIR=./sasrec_logits GUIDANCE_SCALE=0.5 CATEGORIES="Sports_and_Outdoors" bash evaluate2.sh
 ```
+
+The repository does not contain the text-free assistant (SASRec). `evaluate2.sh` expects
+`<LOGITS_DIR>/<category>.npy` of shape `[n_test_rows, n_items]`: row `i` holds the scores over all items
+for row `i` of the test csv, column `j` is `item_id == j` of the info file.
 
 ### Results and Model
 The results and the parameters of Qwen2-0.5B trained on five Amazon datasets are presented in the following table:

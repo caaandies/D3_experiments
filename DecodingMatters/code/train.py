@@ -24,7 +24,7 @@ import torch.nn as nn
 import bitsandbytes as bnb
 """
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from code.dataset import D3Dataset
+from dataset import D3Dataset
 def _get_cosine_schedule_with_warmup_lr_lambda(
     current_step, *, num_warmup_steps, num_training_steps, num_cycles
 ):
@@ -105,8 +105,8 @@ def train(
     )
     tokenizer = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
 
-    train_data = D3Dataset(train_file=train_file, candidate_file=train_file, tokenizer=tokenizer, max_len=cutoff_len,  sample=sample, seed=seed, category=category, K = K)
-    val_data = D3Dataset(train_file=eval_file,  candidate_file=train_file, tokenizer=tokenizer, max_len=cutoff_len,  sample=sample, category=category, K = K)
+    train_data = D3Dataset(train_file=train_file, tokenizer=tokenizer, max_len=cutoff_len,  sample=sample, seed=seed, category=category, K = K)
+    val_data = D3Dataset(train_file=eval_file, tokenizer=tokenizer, max_len=cutoff_len,  sample=sample, category=category, K = K)
         
     print("LOAD DATA FINISHED")
 
