@@ -1,6 +1,6 @@
 # Decoding Matters (D3) project
 
-Upstream SAI990323/DecodingMatters (EMNLP 2024, arXiv 2406.14900), vendored (first commit `a87aa91` is the unmodified
+Upstream SAI990323/DecodingMatters (EMNLP 2024, arXiv 2406.14900), vendored (first commit `62eacb0` is the unmodified
 copy) plus our changes (`git log`). Run everything from this directory; `README.md` has the commands.
 
 ## Terminology (keep consistent)
