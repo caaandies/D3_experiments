@@ -18,9 +18,24 @@ CATEGORIES="Sports_and_Outdoors" bash evaluate.sh
 LOGITS_DIR=./sasrec_logits GUIDANCE_SCALE=0.5 CATEGORIES="Sports_and_Outdoors" bash evaluate2.sh
 ```
 
-The repository does not contain the text-free assistant (SASRec). `evaluate2.sh` expects
-`<LOGITS_DIR>/<category>.npy` of shape `[n_test_rows, n_items]`: row `i` holds the scores over all items
-for row `i` of the test csv, column `j` is `item_id == j` of the info file.
+The repository does not contain the text-free assistant (SASRec). `sasrec/train_sasrec.py` provides one
+(model adapted from pmixer/SASRec.pytorch, Apache-2.0); `evaluate2.sh` expects
+`<LOGITS_DIR>/<category>_<split>.npy` of shape `[n_rows, n_items]`: row `i` holds the scores over all items
+for row `i` of that split's csv, column `j` is `item_id == j` of the info file.
+
+```bash
+# SASRec: one process per grid point group, resumable (a config with a result json is skipped).
+# --loss bce is the paper's loss (Sec. 6.1.4), --loss ce is full-softmax cross-entropy; grid = lr x weight decay.
+python sasrec/train_sasrec.py --mode train --category Sports_and_Outdoors --loss bce --lrs 1e-3 --device cuda:0
+# pick the best config on VALID NDCG@10 and export <out_dir>/<category>_{valid,test}.npy (default sasrec_logits/<tag>)
+python sasrec/train_sasrec.py --mode select --category Sports_and_Outdoors --tag bce
+
+# Tune alpha (and the LLM temperature) on a random subset of VALID, never on test ...
+LOGITS_DIR=./sasrec_logits/bce ALPHAS="1.0 0.9 0.7 0.5 0.3" TEMPS="1.0" MAX_ROWS=3000 \
+    CATEGORIES=Sports_and_Outdoors GPUS="0 0 0 1 1 1 2 2 2 3 3 3" bash sweep_alpha.sh
+# ... then evaluate on test once with the chosen values
+LOGITS_DIR=./sasrec_logits/bce GUIDANCE_SCALE=0.5 SPLIT=test CATEGORIES=Sports_and_Outdoors bash evaluate2.sh
+```
 
 ### Results and Model
 The results and the parameters of Qwen2-0.5B trained on five Amazon datasets are presented in the following table:

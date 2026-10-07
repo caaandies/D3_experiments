@@ -1,20 +1,26 @@
-# Sourced by evaluate.sh and evaluate2.sh. Run from the DecodingMatters/ directory.
+# Sourced by evaluate.sh, evaluate2.sh and sweep_alpha.sh. Run from the DecodingMatters/ directory.
 MODEL_ROOT=${MODEL_ROOT:-./output_dir}   # <MODEL_ROOT>/<category>/ holds the fine-tuned LLM + tokenizer
-GPUS=${GPUS:-"0 1 2 3 4 5 6 7"}          # one test shard per listed GPU
+GPUS=${GPUS:-"0 1 2 3 4 5 6 7"}          # one shard per entry; repeat an id to run several shards on one GPU
+SPLIT=${SPLIT:-test}                     # valid (tune hyper-parameters here) or test (report once at the end)
+MAX_ROWS=${MAX_ROWS:-}                   # optional random subset of the rows, e.g. for tuning on valid
 
 # run_eval <category> <tag> [extra evaluate.py args...]
-# Shards the test csv over GPUS, runs evaluate.py on every shard in parallel,
-# merges the shards into <MODEL_ROOT>/<category>/final_result_<tag>.json and prints NDCG/HR.
+# Shards the csv of $SPLIT over GPUS, runs evaluate.py on every shard in parallel, merges the shards into
+# <MODEL_ROOT>/<category>/final_result_<split>[_n<MAX_ROWS>]_<tag>.json and prints NDCG/HR.
+# Skips the run if that file exists (FORCE=1 to redo).
 run_eval() {
     local category=$1 tag=$2; shift 2
     local train_file=$(ls ./data/Amazon/train/${category}*11.csv)
-    local test_file=$(ls ./data/Amazon/test/${category}*11.csv)
+    local eval_file=$(ls ./data/Amazon/${SPLIT}/${category}*11.csv)
     local info_file=$(ls ./data/Amazon/info/${category}*.txt)
-    local tmp=./temp/${category}_${tag}
-    local out=${MODEL_ROOT}/${category}/final_result_${tag}.json
+    local name=${SPLIT}${MAX_ROWS:+_n${MAX_ROWS}}_${tag}
+    local tmp=./temp/${category}_${name}
+    local out=${MODEL_ROOT}/${category}/final_result_${name}.json
     local n_shards=$(echo ${GPUS} | wc -w)
 
-    python ./code/split.py --input_path ${test_file} --output_path ${tmp} --n_shards ${n_shards}
+    if [ -f ${out} ] && [ -z "${FORCE:-}" ]; then echo "skip ${out} (exists)"; return; fi
+    python ./code/split.py --input_path ${eval_file} --output_path ${tmp} --n_shards ${n_shards} \
+        ${MAX_ROWS:+--max_rows ${MAX_ROWS}}
     local pids=() i=0
     for gpu in ${GPUS}; do
         CUDA_VISIBLE_DEVICES=${gpu} python ./code/evaluate.py \

@@ -1,20 +1,25 @@
 """SASRec as the text-free assistant for D3 (Decoding Matters).
 
-Trains on the train/valid/test csv rows built by code/process.py and exports the logits of the test rows
-for `evaluate.py --logits_file` (row i of the .npy == row i of the test csv, column j == item_id j).
+Trains on the train/valid/test csv rows built by code/process.py and exports the logits of the valid and test rows
+for `evaluate.py --logits_file` (row i of the .npy == row i of the csv, column j == item_id j).
 
 The model is adapted from https://github.com/pmixer/SASRec.pytorch (Apache-2.0): same blocks and initialisation,
 but batched tensor ops instead of numpy and tied-embedding scores over ALL items.
 
-Sample definition = the D3/BIGRec one: one csv row = (<=10 previous items -> next item), the loss sits on the last
-position only (full-softmax cross-entropy), exactly the prefix -> target samples the LLM is fine-tuned on.
-Model selection uses valid NDCG@10 (full ranking over all items, history items are not masked).
+One csv row = (<=10 previous items -> next item). Two losses:
+  ce  : full-softmax cross-entropy on the last position only.
+  bce : the paper's loss (Sec. 6.1.4) = SASRec's original one: sigmoid BCE of the true next item vs ONE uniformly
+        sampled item (collisions with the positive are ignored, p ~ 1/n_items), summed over positions. With
+        --positions all (default for bce) every position of the row predicts its next item (positions with shorter
+        context included), as in the original many-to-many training; --positions last supervises the target only.
+Model selection is on valid NDCG@10 (full ranking over all items, history items are not masked).
 
-Usage (from DecodingMatters/):  python sasrec/train_sasrec.py --category Sports_and_Outdoors
+Two steps, so that grid points can run in parallel and be resumed:
+  python sasrec/train_sasrec.py --mode train  --category C --tag bce --loss bce --lrs 1e-3 --device cuda:0
+  python sasrec/train_sasrec.py --mode select --category C --tag bce     # picks the best on valid, exports logits
 """
 import argparse
 import ast
-import copy
 import glob
 import json
 import os
@@ -27,6 +32,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 MAXLEN = 10  # history length used by process.py and by the paper
+WD_GRID = [0.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6]  # 0 is added to the paper's {1e-2 ... 1e-6} as a reference
 
 
 # ----------------------------------------------------------------------------- data
@@ -37,7 +43,7 @@ def load_split(path, maxlen=MAXLEN):
         hist = hist[-maxlen:]
         x[i, maxlen - len(hist):] = np.asarray(hist) + 1  # 0 is padding (left), so item ids are shifted by +1
     y = df['item_id'].to_numpy(dtype=np.int64)  # 0-based: logits column j == item_id j of the info file
-    return torch.from_numpy(x), torch.from_numpy(y)
+    return torch.from_numpy(x), torch.from_numpy(y.copy())
 
 
 # ----------------------------------------------------------------------------- model
@@ -79,7 +85,7 @@ class SASRec(nn.Module):
             self.item_emb.weight[0].zero_()
             self.pos_emb.weight[0].zero_()
 
-    def log2feats(self, seqs):  # seqs: [B, L] item ids + 1, 0 = left padding
+    def log2feats(self, seqs):  # seqs: [B, L] item ids + 1, 0 = left padding -> [B, L, H]
         x = self.item_emb(seqs) * self.item_emb.embedding_dim ** 0.5
         pos = torch.arange(1, seqs.shape[1] + 1, device=seqs.device)[None, :] * (seqs != 0)
         x = self.emb_dropout(x + self.pos_emb(pos))
@@ -103,10 +109,33 @@ class SASRec(nn.Module):
         return last @ self.item_emb.weight[1:].T
 
 
+def make_model(args, n_items, dropout):
+    return SASRec(n_items, args.hidden, MAXLEN, args.blocks, args.heads, dropout, args.norm_first)
+
+
+def train_loss(model, xb, yb, loss, positions, n_items):
+    """xb: [B, MAXLEN] history ids (+1, left padded); yb: [B] target item ids (0-based)."""
+    if loss == 'ce':
+        return F.cross_entropy(model.item_logits(xb), yb)
+    feats = model.log2feats(xb)  # [B, L, H]
+    target = (yb + 1)[:, None]
+    if positions == 'last':
+        feats, labels = feats[:, -1:, :], target
+        mask = torch.ones_like(labels, dtype=torch.bool)
+    else:  # every position predicts the next item of the row; the last one predicts the target
+        labels = torch.cat([xb[:, 1:], target], dim=1)
+        mask = xb != 0
+    neg = torch.randint(1, n_items + 1, labels.shape, device=labels.device)
+    pos_logit = (feats * model.item_emb(labels)).sum(-1)[mask]
+    neg_logit = (feats * model.item_emb(neg)).sum(-1)[mask]
+    return (F.binary_cross_entropy_with_logits(pos_logit, torch.ones_like(pos_logit)) +
+            F.binary_cross_entropy_with_logits(neg_logit, torch.zeros_like(neg_logit)))
+
+
 # ----------------------------------------------------------------------------- eval / export
 @torch.no_grad()
 def evaluate(model, x, y, device, bs=2048):
-    """Full-ranking HR/NDCG@{5,10,20} (same NDCG as calc.py: 1/log2(rank+2)) and mean cross-entropy."""
+    """Full-ranking HR/NDCG@{5,10,20} (same NDCG as calc.py: 1/log2(rank+2)) and mean softmax cross-entropy."""
     model.eval()
     ks = (5, 10, 20)
     hr = dict.fromkeys(ks, 0.0)
@@ -146,24 +175,25 @@ def verify_file(path, y, n_items):
         rank = (block > block[np.arange(len(tgt)), tgt][:, None]).sum(1)
         hit += (rank < 10).sum()
         ndcg += ((rank < 10) / np.log2(rank + 2.0)).sum()
-    return {'HR@10': hit / len(y), 'NDCG@10': ndcg / len(y)}
+    return {'HR@10': float(hit / len(y)), 'NDCG@10': float(ndcg / len(y))}
 
 
-# ----------------------------------------------------------------------------- training
-def fit(args, lr, dropout, n_items, data, device):
+# ----------------------------------------------------------------------------- train one grid point
+def fit(args, lr, wd, dropout, n_items, data, device):
     xt, yt, xv, yv = data
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    model = SASRec(n_items, args.hidden, MAXLEN, args.blocks, args.heads, dropout, args.norm_first).to(device)
-    opt = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.98))
+    model = make_model(args, n_items, dropout).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.98), weight_decay=wd)
     best_ndcg, best_state, best_epoch, best_val = -1.0, None, 0, None
+    stopped_by = 'max_epochs'
     for epoch in range(1, args.epochs + 1):
         model.train()
         perm = torch.randperm(len(xt), device=device)
         total = 0.0
         for i in range(0, len(xt), args.batch_size):
             idx = perm[i:i + args.batch_size]
-            loss = F.cross_entropy(model.item_logits(xt[idx]), yt[idx])
+            loss = train_loss(model, xt[idx], yt[idx], args.loss, args.positions, n_items)
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -171,23 +201,83 @@ def fit(args, lr, dropout, n_items, data, device):
         val = evaluate(model, xv, yv, device)
         if val['NDCG@10'] > best_ndcg:
             best_ndcg, best_val, best_epoch = val['NDCG@10'], val, epoch
-            best_state = copy.deepcopy(model.state_dict())
-        print(f'  lr={lr:g} do={dropout:g} ep{epoch:3d} train_ce={total / len(xt):.4f} val_ce={val["NLL"]:.4f} '
-              f'val_HR@10={val["HR@10"]:.4f} val_NDCG@10={val["NDCG@10"]:.4f} (best ep{best_epoch})', flush=True)
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+        print(f'  lr={lr:g} wd={wd:g} do={dropout:g} ep{epoch:3d} train_loss={total / len(xt):.4f} '
+              f'val_ce={val["NLL"]:.4f} val_HR@10={val["HR@10"]:.4f} val_NDCG@10={val["NDCG@10"]:.4f} '
+              f'(best ep{best_epoch})', flush=True)
         if epoch - best_epoch >= args.patience:
+            stopped_by = 'patience'
             break
     model.load_state_dict(best_state)
-    return model, best_val, best_epoch
+    return model, best_val, best_epoch, stopped_by
+
+
+def cfg_name(lr, wd, dropout):
+    return f'lr{lr:g}_wd{wd:g}_do{dropout:g}'
+
+
+def run_train(args, n_items, data, test, device, run_dir):
+    os.makedirs(run_dir, exist_ok=True)
+    for lr in args.lrs:
+        for wd in args.wds:
+            for dropout in args.dropouts:
+                name = cfg_name(lr, wd, dropout)
+                if os.path.exists(f'{run_dir}/{name}.json'):
+                    print(f'skip {name} (done)', flush=True)
+                    continue
+                t0 = time.time()
+                model, val, epoch, stopped_by = fit(args, lr, wd, dropout, n_items, data, device)
+                res = {'name': name, 'lr': lr, 'wd': wd, 'dropout': dropout, 'best_epoch': epoch,
+                       'stopped_by': stopped_by, 'valid': val, 'test': evaluate(model, *test, device),
+                       'seconds': round(time.time() - t0),
+                       'args': {k: getattr(args, k) for k in ('loss', 'positions', 'hidden', 'blocks', 'heads',
+                                                              'norm_first', 'batch_size', 'epochs', 'patience', 'seed')}}
+                torch.save(model.state_dict(), f'{run_dir}/{name}.pt')
+                with open(f'{run_dir}/{name}.json', 'w') as f:
+                    json.dump(res, f, indent=2)
+                print(f'== {name} best_ep={epoch} ({stopped_by}) valid NDCG@10={val["NDCG@10"]:.4f} '
+                      f'test HR@10={res["test"]["HR@10"]:.4f} NDCG@10={res["test"]["NDCG@10"]:.4f}', flush=True)
+
+
+def run_select(args, n_items, valid, test, device, run_dir, out_dir):
+    results = [json.load(open(p)) for p in sorted(glob.glob(f'{run_dir}/*.json'))]
+    assert results, f'no finished runs in {run_dir}'
+    best = max(results, key=lambda r: r['valid']['NDCG@10'])  # the winner is picked on VALID only
+    saved = argparse.Namespace(**best['args'])
+    model = make_model(saved, n_items, best['dropout']).to(device)
+    model.load_state_dict(torch.load(f"{run_dir}/{best['name']}.pt", map_location=device, weights_only=True))
+    os.makedirs(out_dir, exist_ok=True)
+    check = {}
+    for split, (x, y) in (('valid', valid), ('test', test)):
+        path = f'{out_dir}/{args.category}_{split}.npy'
+        np.save(path, export_logits(model, x, device))
+        check[split] = verify_file(path, y.numpy(), n_items)
+        assert abs(check[split]['NDCG@10'] - best[split]['NDCG@10']) < 1e-4, (split, check[split], best[split])
+    summary = {'tag': args.tag, 'selected': best['name'], 'file_check': check,
+               'grid': sorted(results, key=lambda r: (r['lr'], r['wd'], r['dropout']))}
+    with open(f'{os.path.dirname(run_dir)}/{args.category}_{args.tag}_grid.json', 'w') as f:
+        json.dump(summary, f, indent=2)
+    print(f'{"config":28s} {"ep":>4s} {"stop":>8s} {"val NDCG@10":>11s} {"val CE":>7s} {"test HR@10":>10s} {"test NDCG@10":>12s}')
+    for r in summary['grid']:
+        mark = ' <- selected on valid' if r['name'] == best['name'] else ''
+        print(f'{r["name"]:28s} {r["best_epoch"]:4d} {r["stopped_by"]:>8s} {r["valid"]["NDCG@10"]:11.4f} '
+              f'{r["valid"]["NLL"]:7.3f} {r["test"]["HR@10"]:10.4f} {r["test"]["NDCG@10"]:12.4f}{mark}')
+    print(f'wrote {out_dir}/{args.category}_{{valid,test}}.npy; file check {check}', flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--mode', choices=['train', 'select'], required=True)
     ap.add_argument('--category', required=True)
+    ap.add_argument('--tag', default=None, help='run name, default = --loss')
+    ap.add_argument('--loss', choices=['ce', 'bce'], default='ce')
+    ap.add_argument('--positions', choices=['last', 'all'], default=None, help='default: last for ce, all for bce')
     ap.add_argument('--data_dir', default='data/Amazon')
-    ap.add_argument('--out', default=None, help='default: sasrec_logits/<category>.npy')
     ap.add_argument('--runs_dir', default='sasrec/runs')
+    ap.add_argument('--out_dir', default=None, help='default: sasrec_logits/<tag>')
     ap.add_argument('--lrs', type=float, nargs='+', default=[1e-2, 1e-3, 1e-4])  # the paper's search range
-    ap.add_argument('--dropouts', type=float, nargs='+', default=[0.2, 0.5])
+    ap.add_argument('--wds', type=float, nargs='+', default=WD_GRID)
+    ap.add_argument('--dropouts', type=float, nargs='+', default=[0.5])
     ap.add_argument('--hidden', type=int, default=64)
     ap.add_argument('--blocks', type=int, default=2)
     ap.add_argument('--heads', type=int, default=2)
@@ -198,47 +288,26 @@ def main():
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--device', default='cuda')
     args = ap.parse_args()
+    args.tag = args.tag or args.loss
+    args.positions = args.positions or ('last' if args.loss == 'ce' else 'all')
+    assert not (args.loss == 'ce' and args.positions == 'all'), 'ce is implemented for the last position only'
     device = torch.device(args.device)
-    out = args.out or f'sasrec_logits/{args.category}.npy'
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    os.makedirs(args.runs_dir, exist_ok=True)
+    run_dir = f'{args.runs_dir}/{args.category}_{args.tag}'
+    out_dir = args.out_dir or f'sasrec_logits/{args.tag}'
 
     def find(split, pattern):
         return glob.glob(f'{args.data_dir}/{split}/{args.category}{pattern}')[0]
 
     n_items = sum(1 for _ in open(find('info', '*.txt')))
     xt, yt = load_split(find('train', '*11.csv'))
-    xv, yv = load_split(find('valid', '*11.csv'))
-    xs, ys = load_split(find('test', '*11.csv'))
-    seen = set(yt.tolist()) | set((xt[xt > 0] - 1).tolist())
-    print(f'items={n_items} train={len(xt)} valid={len(xv)} test={len(xs)}; '
-          f'test targets never seen in train: {np.mean([t not in seen for t in ys.tolist()]):.3f}', flush=True)
-    data = (xt.to(device), yt.to(device), xv.to(device), yv.to(device))
-
-    results, best = [], None
-    for lr in args.lrs:
-        for dropout in args.dropouts:
-            t0 = time.time()
-            model, val, epoch = fit(args, lr, dropout, n_items, data, device)
-            test = evaluate(model, xs, ys, device)
-            results.append({'lr': lr, 'dropout': dropout, 'best_epoch': epoch, 'valid': val, 'test': test,
-                            'seconds': round(time.time() - t0)})
-            print(f'== lr={lr:g} dropout={dropout:g} best_ep={epoch} valid NDCG@10={val["NDCG@10"]:.4f} '
-                  f'test HR@10={test["HR@10"]:.4f} NDCG@10={test["NDCG@10"]:.4f}', flush=True)
-            if best is None or val['NDCG@10'] > best[0]:
-                best = (val['NDCG@10'], copy.deepcopy(model.state_dict()), results[-1])
-
-    # the winner is picked on VALID only; test numbers above are for reporting
-    model = SASRec(n_items, args.hidden, MAXLEN, args.blocks, args.heads, best[2]['dropout'], args.norm_first).to(device)
-    model.load_state_dict(best[1])
-    np.save(out, export_logits(model, xs, device))
-    check = verify_file(out, ys.numpy(), n_items)
-    assert abs(check['NDCG@10'] - best[2]['test']['NDCG@10']) < 1e-4, (check, best[2]['test'])
-    torch.save(best[1], f'{args.runs_dir}/{args.category}_best.pt')
-    with open(f'{args.runs_dir}/{args.category}_grid.json', 'w') as f:
-        json.dump({'args': vars(args), 'selected': best[2], 'file_check': check, 'grid': results}, f, indent=2)
-    print(f'selected lr={best[2]["lr"]:g} dropout={best[2]["dropout"]:g}; wrote {out} {np.load(out, mmap_mode="r").shape}; '
-          f'file check {check}', flush=True)
+    valid = load_split(find('valid', '*11.csv'))
+    test = load_split(find('test', '*11.csv'))
+    print(f'items={n_items} train={len(xt)} valid={len(valid[0])} test={len(test[0])}', flush=True)
+    if args.mode == 'train':
+        data = (xt.to(device), yt.to(device), valid[0].to(device), valid[1].to(device))
+        run_train(args, n_items, data, test, device, run_dir)
+    else:
+        run_select(args, n_items, valid, test, device, run_dir, out_dir)
 
 
 if __name__ == '__main__':
