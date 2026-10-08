@@ -3,27 +3,35 @@ import math
 import os
 
 import fire
+import numpy as np
 
 
-def metrics(path, ks=(5, 10)):
-    """HR@K / NDCG@K of a merged result json, with the same matching and NDCG as calc.py (K=5,10 as in the paper)."""
+def row_scores(path, ks=(5, 10)):
+    """Per-row hit (0/1) and NDCG for every K of a merged result json, with the same matching and NDCG as calc.py
+    (K=5,10 as in the paper; calc.py keeps the last match)."""
     data = json.load(open(path))
-    hr = dict.fromkeys(ks, 0.0)
-    ndcg = dict.fromkeys(ks, 0.0)
-    for sample in data:
+    hit = {k: np.zeros(len(data)) for k in ks}
+    ndcg = {k: np.zeros(len(data)) for k in ks}
+    for r, sample in enumerate(data):
         target = sample['output'][0] if isinstance(sample['output'], list) else sample['output']
         target = target.strip(" \n\"")
         preds = [p.strip(" \n").strip("\"").strip(" ") for p in sample['predict']]
         rank = 1000000
         for i, p in enumerate(preds):
             if p == target:
-                rank = i  # calc.py keeps the last match
+                rank = i
         for k in ks:
             if rank < k:
-                hr[k] += 1
-                ndcg[k] += 1 / math.log2(rank + 2)
-    n = len(data)
-    return n, {f'HR@{k}': hr[k] / n for k in ks} | {f'NDCG@{k}': ndcg[k] / n for k in ks}
+                hit[k][r] = 1
+                ndcg[k][r] = 1 / math.log2(rank + 2)
+    return hit, ndcg
+
+
+def metrics(path, ks=(5, 10)):
+    """HR@K / NDCG@K of a merged result json (mean over rows)."""
+    hit, ndcg = row_scores(path, ks)
+    n = len(hit[ks[0]])
+    return n, {f'HR@{k}': hit[k].mean() for k in ks} | {f'NDCG@{k}': ndcg[k].mean() for k in ks}
 
 
 def main(*paths):
