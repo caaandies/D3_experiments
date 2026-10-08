@@ -18,7 +18,7 @@ copy) plus our changes (`git log`). Run everything from this directory; `README.
 - `output_dir/<category>/`: released LLM checkpoint and raw per-row results
   `final_result_<split>[_n<rows>]_<tag>.json` (~256 MB per full Sports test).
 - `sasrec/`: `train_sasrec.py` (`--mode train` per grid point, `--mode select` picks the best on valid and exports
-  logits), `runs/*_grid.json` (committed summaries), `sasrec_logits/<tag>/<category>_{valid,test}.npy` (row i == row i of that
+  logits), `train_all.sh` (grids for several categories, both losses, then select), `runs/*_grid.json` (committed summaries), `sasrec_logits/<tag>/<category>_{valid,test}.npy` (row i == row i of that
   split's csv, column j == `item_id` j).
 - Scripts: `prepare_data.sh`, `evaluate.sh` (no assistant), `evaluate2.sh` (D3), `sweep_alpha.sh` (alpha on a valid
   subset), `eval_common.sh` (`run_eval`, `SPLIT`, `MAX_ROWS`, `GPUS`), `code/summarize.py`, `code/row_loss.py` (leak probe).
@@ -26,12 +26,28 @@ copy) plus our changes (`git log`). Run everything from this directory; `README.
   `GPUS="0 0 0 1 1 1 2 2 2 3 3 3"`. A full Sports test pass (22,685 rows) takes ~66 min. Fine-tuning Qwen2-0.5B on Sports
   is ~2.5 h per config on 4 GPUs (`train.py` was only smoke-tested, from the released checkpoint).
 
-## Data facts (Sports_and_Outdoors, the only prepared category so far)
-16,003 items; train/valid/test = 181,476 / 22,684 / 22,685 (paper Table 5: 181,477 / 22,685 / 22,686). The window starts
-2016-10 (`process.py` extends it back until there are >=10k items). Split = global temporal 80/10/10 over
-(<=10-item history -> next item) rows. Timestamps have **day** resolution (~310 rows/day), so the order inside a boundary
-day is the raw file order (train|valid cut 2018-02-04: 259 rows; valid|test cut 2018-04-14: 279 rows). Cut positions are
-fixed by counts: at most ~37 of our valid rows can be in the authors' train, their train cannot overlap our test.
+## Data facts
+All six datasets of the paper are prepared (`prepare_data.sh <category>`). Paper name -> Amazon category (README
+checkpoints list; confirmed by the item counts, which equal Table 5 exactly):
+
+| Paper | Category | Items | Window start | train / valid / test (ours) |
+|---|---|---|---|---|
+| Instruments | Musical_Instruments | 9,239 | 1996-10 (all data) | 140,481 / 17,560 / 17,561 |
+| CDs | CDs_and_Vinyl | 14,239 | 2014-10 | 148,684 / 18,585 / 18,586 |
+| Games | Video_Games | 11,037 | 2012-10 | 201,612 / 25,201 / 25,202 |
+| Toys | Toys_and_Games | 11,252 | 2016-10 | 112,754 / 14,094 / 14,095 |
+| Sports | Sports_and_Outdoors | 16,003 | 2016-10 | 181,476 / 22,684 / 22,685 |
+| Books | Books | 41,722 | 2017-10 | 682,997 / 85,375 / 85,375 |
+
+Row counts are exactly Table 5 minus 1 in every split (the paper probably counts the csv header; not verified).
+Books: `SINCE=1451606400 PARTS=8 bash prepare_data.sh Books` (11.7 GB; `process.py` would need >100 GB RAM on the
+unfiltered file; the window ends up starting 2017-10, later than the filter bound, so the result is unchanged).
+`process.py` extends the window back month by month until there are >=10k items. Split = global temporal 80/10/10 over
+(<=10-item history -> next item) rows. Timestamps have **day** resolution (Sports ~310 rows/day), so the order inside a
+boundary day is the raw file order (Sports: train|valid cut 2018-02-04: 259 rows; valid|test cut 2018-04-14: 279 rows).
+Cut positions are fixed by counts: at most ~37 of our Sports valid rows can be in the authors' train, their train cannot
+overlap our test (leak probe done for Sports only).
+Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_Outdoors, Books; none for Instruments.
 
 ## Paper reference (checked against the EMNLP PDF text)
 - Sec. 6.1.4: traditional models (SASRec too) use BCE, Adam, lr {1e-2,1e-3,1e-4}, batch 1024, weight decay
@@ -45,6 +61,8 @@ fixed by counts: at most ~37 of our valid rows can be in the authors' train, the
 
 ## Code gotchas
 - `evaluate2.sh` with `GUIDANCE_SCALE=1.0` ignores the assistant (`evaluate.py` returns early): it equals "RLN only".
+- `evaluate.py` loads the whole logits file with `np.load` in every shard: Books files are 14 GB each (x12 shards = 170 GB
+  RAM) -> use `mmap_mode='r'` before running D3 on Books.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.

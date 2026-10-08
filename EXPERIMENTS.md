@@ -29,16 +29,42 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   shows no inflation. Residual risk: <= ~37 valid rows at the train|valid boundary day, none for test. Not checkable:
   Qwen pre-training contamination.
 
-## E4. Orchestration vs diversity (planned, not started)
-- Question: is D3's gain from diverse/debiased decoding, or from mixing in a second model (SASRec)?
-- Arms: A LLM baseline; B RLN only (`length_penalty 0`, alpha=1); C D3 + SASRec; D D3 + SASRec scores of another user (rows of the
-  logits file permuted: same marginals, no personalization); E D3 + popularity assistant; H SASRec alone (= E2); optional G
-  item-level late fusion of LLM and SASRec scores. Assistant effects are read against B, not A. Each arm gets its own alpha,
-  tuned on a valid subset with the same budget.
-- Metrics: HR/NDCG@5,10 with paired bootstrap over rows; the paper's within-list homogeneity measures plus coverage/Gini;
-  share of D3 hits that SASRec already ranks top-10.
-- Missing: D/E logits files, diversity and bootstrap scripts, `results.jsonl` logging, the first B/C alpha sweep (also the
-  reproduction check of the paper's gain: Sports HR@10 0.1171 -> 0.1215).
-- Open: category. Sports is low-powered (paper effect +0.0044 HR@10, paired SE ~0.002); Games (+26%) and CDs (+14%) are better
-  (Games: 0.57 GB data + 1.98 GB checkpoint, ~half a day of preparation).
-- Cost estimate on Sports: alpha sweep ~10 min per value on 3000 valid rows; a full test run ~66 min.
+## E4. SASRec assistant on all six datasets (2026-10-08)
+- Setup: the six datasets of the paper (Instruments, CDs, Games, Toys, Sports, Books), prepared with `prepare_data.sh`; item
+  counts equal paper Table 5, rows are Table 5 minus 1 per split. Same grid as E2 for both losses (lr {1e-2,1e-3,1e-4} x wd
+  {0,1e-6,...,1e-2}, dropout 0.5, hidden 64, 2 blocks, 2 heads, batch 512, patience 10), one seed, best config chosen on valid
+  NDCG@10, logits exported for valid and test (`sasrec_logits/{ce,bce}/<category>_{valid,test}.npy`, verified from the files).
+  All 216 configs stopped by patience, none by the 300-epoch limit.
+- Result (test HR@10 / NDCG@10; paper = SASRec column of Table 1):
+
+| Dataset | CE (ours) | BCE (ours) | Paper SASRec |
+|---|---|---|---|
+| Instruments | 0.1129 / 0.0845 | 0.0875 / 0.0543 | 0.0817 / 0.0676 |
+| CDs | 0.1183 / 0.0713 | 0.0825 / 0.0412 | 0.0824 / 0.0535 |
+| Games | 0.0823 / 0.0455 | 0.0526 / 0.0284 | 0.0502 / 0.0290 |
+| Toys | 0.0958 / 0.0578 | 0.0709 / 0.0382 | 0.0745 / 0.0398 |
+| Sports | 0.1165 / 0.0903 | 0.0913 / 0.0557 | 0.0866 / 0.0725 |
+| Books | 0.0368 / 0.0203 | 0.0205 / 0.0097 | 0.0226 / 0.0123 |
+
+- Observations: CE beats the paper's SASRec on all six datasets (HR@10 +29..+64%, NDCG@10 +24..+65%) and BCE on all six;
+  BCE is at the paper's level in HR@10 (-9..+7%) but below it in NDCG@10 on all six (-2..-23%). The selected CE lr is the
+  grid's lower edge (1e-4) in 5 of 6 datasets, so a smaller lr could be better (the paper's grid has the same edge).
+  Paper numbers are single runs with unknown tuning, the comparison is indicative only.
+- Source: `DecodingMatters/sasrec/runs/<category>_{ce,bce}_grid.json`.
+
+## E5. Orchestration vs diversity (planned, not started; design proposed, not yet confirmed by the user)
+- Question: is D3's gain from diverse/debiased decoding, or just from ensembling with a second model (SASRec)? Everything is
+  compared against the LLM with RLN and no assistant (it differs from D3 in exactly one component).
+- "Ensemble" hypothesis: (1) plain late fusion: rerank the RLN beam's 10 candidates by a weighted sum of LLM and SASRec
+  log-probs (per-beam scores are in the saved output); (2) the D3 formula with a useless second signal (SASRec rows permuted
+  between users; popularity); (3) D3 with the CE vs the BCE SASRec (do gains follow assistant quality?).
+- "Diversity" hypothesis: (4) within-list diversity (paper's measures: BLEU, entropy of the first 5 tokens, history
+  repetition; plus coverage/Gini) and the HR@10-vs-diversity curve over alpha; (5) share of D3's new hits that SASRec
+  already ranks in its own top-10.
+- Metrics: HR/NDCG@5,10 with paired bootstrap over rows. Each variant gets alpha tuned on valid with the same budget.
+- Gate: the paper's gain of the assistant over RLN-only is small (HR@10 Sports +0.0023, Games +0.0035) and the paired SE on
+  the full Sports test is ~0.002, so first run RLN-only vs D3 over alpha on a valid subset; if no visible gain, change
+  dataset (our CE SASRec is much stronger than the paper's, so the gain may be larger).
+- Plan: all six datasets. LLM checkpoints are released for five (not Instruments). Missing: permuted/popularity logits,
+  diversity/bootstrap/late-fusion scripts, `results.jsonl` logging, `np.load` -> mmap for Books.
+- Cost on Sports: alpha sweep ~10 min per value on 3000 valid rows; a full test run ~66 min (Books test is 85k rows).

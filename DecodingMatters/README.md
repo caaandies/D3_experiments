@@ -10,6 +10,9 @@ To reproduce our results, you need to conduct the following pipeline.
 # Download + preprocess one category (the original datarepo.eng.ucsd.edu links are dead,
 # prepare_data.sh uses the mcauleylab.ucsd.edu mirror and runs code/process.py)
 bash prepare_data.sh Sports_and_Outdoors
+# the paper's six datasets: Musical_Instruments, CDs_and_Vinyl, Video_Games, Toys_and_Games, Sports_and_Outdoors, Books.
+# PARTS=8 downloads in 8 parallel byte ranges; Books needs SINCE=1451606400 (stream filter, see prepare_data.sh)
+SINCE=1451606400 PARTS=8 bash prepare_data.sh Books
 # Train (optional, released checkpoints can be put in ./output_dir/<category>/ instead)
 BASE_MODEL=/path/to/Qwen2-0.5B CATEGORIES="Sports_and_Outdoors" bash run.sh
 # Inference and Evaluate
@@ -29,6 +32,9 @@ for row `i` of that split's csv, column `j` is `item_id == j` of the info file.
 python sasrec/train_sasrec.py --mode train --category Sports_and_Outdoors --loss bce --lrs 1e-3 --device cuda:0
 # pick the best config on VALID NDCG@10 and export <out_dir>/<category>_{valid,test}.npy (default sasrec_logits/<tag>)
 python sasrec/train_sasrec.py --mode select --category Sports_and_Outdoors --tag bce
+
+# all grids (both losses) for several categories, then select + export; 2 processes per GPU by default
+CATEGORIES="CDs_and_Vinyl Toys_and_Games" GPUS="0 1 2 3" bash sasrec/train_all.sh
 
 # Tune alpha (and the LLM temperature) on a random subset of VALID, never on test ...
 LOGITS_DIR=./sasrec_logits/bce ALPHAS="1.0 0.9 0.7 0.5 0.3" TEMPS="1.0" MAX_ROWS=3000 \
