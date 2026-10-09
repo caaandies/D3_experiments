@@ -79,20 +79,22 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 - Sources: `output_dir/<category>/final_result_test_n5000_{base,rln}.json`, `final_result_train_n3000_base.json`;
   table: `python code/compare_readme.py --max_rows 5000 [--tag rln]`.
 
-## E6. Orchestration vs diversity (planned, not started; design proposed, not yet confirmed by the user)
-- Question: is D3's gain from diverse/debiased decoding, or just from ensembling with a second model (SASRec)? Everything is
-  compared against the LLM with RLN and no assistant (it differs from D3 in exactly one component).
-- "Ensemble" hypothesis: (1) plain late fusion: rerank the RLN beam's 10 candidates by a weighted sum of LLM and SASRec
-  log-probs (per-beam scores are in the saved output); (2) the D3 formula with a useless second signal (SASRec rows permuted
-  between users; popularity); (3) D3 with the CE vs the BCE SASRec (do gains follow assistant quality?).
-- "Diversity" hypothesis: (4) within-list diversity (paper's measures: BLEU, entropy of the first 5 tokens, history
-  repetition; plus coverage/Gini) and the HR@10-vs-diversity curve over alpha; (5) share of D3's new hits that SASRec
-  already ranks in its own top-10.
-- Metrics: HR/NDCG@5,10 with paired bootstrap over rows. Each variant gets alpha tuned on valid with the same budget.
-- Gate: the paper's gain of the assistant over RLN-only is small (HR@10 Sports +0.0023, Games +0.0035) and the paired SE on
-  the full Sports test is ~0.002, so first run RLN-only vs D3 over alpha on a valid subset; if no visible gain, change
-  dataset (our CE SASRec is much stronger than the paper's, so the gain may be larger).
-- Plan: five datasets with a released LLM (Instruments has none and the user decided not to train one); the checkpoints are
-  downloaded and verified (E5). Missing: permuted/popularity logits,
-  diversity/bootstrap/late-fusion scripts, `results.jsonl` logging, `np.load` -> mmap for Books.
-- Cost on Sports: alpha sweep ~10 min per value on 3000 valid rows; a full test run ~66 min (Books test is 85k rows).
+## E6. Orchestration vs diversity: ranking vs search, accuracy and diversity as a function of alpha (in progress, started 2026-10-09)
+- Question: is the assistant's gain over RLN-only just a second opinion on the order of the LLM's candidates (ensemble), or does mixing
+  into the beam search find other candidates (decoding)? Alpha is never picked: curves over alpha are the result. Scope for now: Games
+  (reproduces the README, E5; paper's D3 gain largest and consistent), CE-SASRec only, no controls, a fixed random 5000 rows of valid
+  (nested seed-0 samples, can be extended), 10 beams in the main arms. Design and rationale: the approved plan (kept in the session plan file),
+  summarised here.
+- Facts verified in the pilot (24-500 Games valid rows): the D3 score of a finished title equals alpha*(LLM-only score) + (1-alpha)*log p_SASRec(title)
+  (max error 1.3e-6 over 152 pairs at alpha=0.5, 1.1e-6 over 5000 pairs at alpha=0 where it is exactly log p_SASRec); alpha=1 with a logits file
+  equals RLN-only; D3 at alpha=0 recovers SASRec's own ranking (HR@10 0.090 vs 0.092 on 500 rows; the gap is the 10-beam approximation); the
+  evaluate.py refactor (mmap + rows before softmax + num_beams) and the group-beam-search changes leave the regular outputs identical.
+  Consequence: D3 and late fusion (rerank of the LLM-only pool) use the same score and differ only in which candidates survive beam pruning.
+  Reordering the same 10 candidates cannot change HR@10, so a 50-beam LLM-only pool is needed for the HR@10 split.
+- Speed (measured): plain 10-beam run on 5000 rows 8.5-10 min (24 or 12 shards; 24 shards are only ~15% faster, the GPUs are the limit);
+  D3 alpha=0 ran at ~1.9 s/row/shard (8 shards) vs ~1.5 s for plain.
+- Code: `code/{late_fusion,analyze_e6,diversity,check_identity,d3_utils}.py`, `e6_stage1.sh`, `e6_stage2.sh`; diverse beam search needs
+  `LogitProcesser.py` to count steps per group (done, tested on 24 rows: 10 catalogue titles per row; with lambda=1 some lists contain
+  duplicates, 6 of 24 rows).
+- Results: stage 1 (RLN-only 10 / 50 beams) and the free late-fusion curve first, then D3 points and diverse beam search; see below once done.
+
