@@ -37,7 +37,9 @@ def main(
     temperature: float=1.0,
     guidance_scale: float=1.0,
     length_penalty: float=1.0,
-    num_beams: int=10
+    num_beams: int=10,
+    num_beam_groups: int=1,
+    diversity_penalty: float=0.0
 ):
     category_dict = {"Office_Products": "office products", "Books": "books", "steam": "games", "CDs_and_Vinyl": "musics", "Toys_and_Games": "toys and games", "Video_Games": "video games", "Musical_Instruments": "music instruments", "Sports_and_Outdoors": "sports and outdoors", "Pet_Supplies": "pet supplies", "Arts_Crafts_and_Sewing": "arts products", "STEAM": "games" }
     category = category_dict[category]
@@ -117,6 +119,8 @@ def main(
             max_new_tokens=64,
             guidance_scale=1.0,
             length_penalty=1.0,
+            num_beam_groups=1,
+            diversity_penalty=0.0,
             **kwargs,
     ):
         maxLen = max([len(_["input_ids"]) for _ in encodings])
@@ -127,6 +131,8 @@ def main(
             L = len(_["input_ids"])
             padding_encodings["input_ids"].append([tokenizer.pad_token_id] * (maxLen - L) + _["input_ids"])
             
+        if num_beam_groups > 1:  # diverse beam search (Vijayakumar et al.): Hamming penalty between beam groups
+            kwargs.update(num_beam_groups=num_beam_groups, diversity_penalty=diversity_penalty)
         generation_config = GenerationConfig(
             num_beams=num_beams,
             length_penalty=length_penalty,
@@ -147,7 +153,8 @@ def main(
                 unconditional_ids=None,
                 model=model,
                 tokenizer=tokenizer,
-                num_beams=num_beams
+                num_beams=num_beams,
+                num_beam_groups=num_beam_groups
             )
             logits_processor = LogitsProcessorList([TemperatureLogitsWarper(temperature=temperature), ccc])
 
@@ -161,7 +168,7 @@ def main(
     
         s = generation_output.sequences[:, L:]
         sequence_scores = [[0 for i in range(len(generation_output.scores))] for _ in range(num_beams)]
-        for i in range(num_beams):
+        for i in range(0 if num_beam_groups > 1 else num_beams):  # group beam search stores group-local beam indices: skip the per-token scores
             for j in range(L, len(generation_output.sequences[i])):
                 beam_index = generation_output.beam_indices[i][j - L]
                 if beam_index != -1:
@@ -187,9 +194,9 @@ def main(
     import random
     for idx, encodings in enumerate(tqdm(new_encodings)):
         if logits_file is not None:
-            output, score, seq_score = evaluate(encodings, sasrec_logits[idx].to(device), temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams)
+            output, score, seq_score = evaluate(encodings, sasrec_logits[idx].to(device), temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams, num_beam_groups=num_beam_groups, diversity_penalty=diversity_penalty)
         else:
-            output, score, seq_score = evaluate(encodings, cf_logits=None, temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams)
+            output, score, seq_score = evaluate(encodings, cf_logits=None, temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams, num_beam_groups=num_beam_groups, diversity_penalty=diversity_penalty)
         if idx == 0:
             print(output)
             print(score)

@@ -61,6 +61,7 @@ class CFEnhancedLogitsProcessor(LogitsProcessor):
         unconditional_ids: Optional[torch.LongTensor] = None,
         unconditional_attention_mask: Optional[torch.LongTensor] = None,
         use_cache: Optional[bool] = True,
+        num_beam_groups: int = 1,
     ):
         self._prefix_allowed_tokens_fn = prefix_allowed_tokens_fn
         self.model = model
@@ -71,17 +72,26 @@ class CFEnhancedLogitsProcessor(LogitsProcessor):
             "past_key_values": None,
             "first_pass": True,
         }
-        self._num_beams = num_beams
+        # Diverse beam search (group beam search) calls the processor once per group with ONLY that group's rows, so the
+        # number of rows per sentence is the group size and one decoding step is `num_beam_groups` calls.
+        self.num_groups = num_beam_groups
+        self._num_beams = num_beams // num_beam_groups
         self.guidance_scale = guidance_scale
         self.tokenizer = tokenizer
         self.cf_logits = cf_logits
         self.cf_dict = cf_dict
-        self.count=0
+        self.count=0      # number of generated tokens so far (decoding step)
+        self.calls=0      # number of calls; == count unless group beam search is used
 
     
     @add_start_docstrings(LOGITS_PROCESSOR_INPUTS_DOCSTRING)
     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
-        scores = torch.nn.functional.log_softmax(scores, dim=-1)
+        self.count = self.calls // self.num_groups
+        self.calls += 1
+        if self.num_groups == 1:
+            scores = torch.nn.functional.log_softmax(scores, dim=-1)
+        # (group beam search: the scores are already log-softmaxed and diversity-penalised by transformers; renormalising
+        #  them here would shift each group's scores by a different constant)
         mask = torch.full_like(scores, -1000000)
         cf_score = torch.full_like(scores, 1.0)
         for batch_id, beam_sent in enumerate(input_ids.view(-1, self._num_beams, input_ids.shape[-1])):
@@ -117,7 +127,6 @@ class CFEnhancedLogitsProcessor(LogitsProcessor):
                     cf_score[batch_id * self._num_beams + beam_id].scatter_(dim = -1, index=torch.tensor(prefix_allowed_tokens).to(cf_score.device), src=temp.to(cf_score.device))
         cf_score = torch.log(cf_score)
         cf_score = cf_score + mask
-        self.count += 1
 
         if self.guidance_scale == 1:
             scores = scores + mask

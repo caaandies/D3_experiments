@@ -43,3 +43,20 @@ def log_p_title(log_probs_row, ids):
     v = log_probs_row[ids]
     m = v.max()
     return m + np.log(np.exp(v - m).sum())
+
+
+def target_rank(target, preds):
+    """Rank (0-based) of the target in a list of normalised titles; calc.py/summarize.py keep the LAST match, 10**6 = miss."""
+    rank = 10 ** 6
+    for i, p in enumerate(preds):
+        if p == target:
+            rank = i
+    return rank
+
+
+def hr_ndcg_from_ranks(ranks, ks=(5, 10)):
+    """Per-row hit and NDCG arrays for every K from 0-based ranks (same definition as summarize.row_scores / calc.py)."""
+    ranks = np.asarray(ranks)
+    hit = {k: (ranks < k).astype(float) for k in ks}
+    ndcg = {k: np.where(ranks < k, 1.0 / np.log2(ranks + 2.0), 0.0) for k in ks}
+    return hit, ndcg
