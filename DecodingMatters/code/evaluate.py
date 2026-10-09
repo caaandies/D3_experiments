@@ -36,7 +36,8 @@ def main(
     seed: int = 0,
     temperature: float=1.0,
     guidance_scale: float=1.0,
-    length_penalty: float=1.0
+    length_penalty: float=1.0,
+    num_beams: int=10
 ):
     category_dict = {"Office_Products": "office products", "Books": "books", "steam": "games", "CDs_and_Vinyl": "musics", "Toys_and_Games": "toys and games", "Video_Games": "video games", "Musical_Instruments": "music instruments", "Sports_and_Outdoors": "sports and outdoors", "Pet_Supplies": "pet supplies", "Arts_Crafts_and_Sewing": "arts products", "STEAM": "games" }
     category = category_dict[category]
@@ -95,9 +96,10 @@ def main(
             logits_file = None
     
     if logits_file is not None:
-        logits = np.load(logits_file)
-        sasrec_logits = torch.tensor(logits).softmax(dim = -1)
-        sasrec_logits = sasrec_logits[val_dataset.data['Unnamed: 0'].tolist()]
+        # memory-map the file and read only the rows of this shard BEFORE the softmax (row-wise, so the result is the same):
+        # Books logits are 14 GB per split and every shard used to hold three full copies.
+        logits = np.load(logits_file, mmap_mode='r')
+        sasrec_logits = torch.tensor(np.ascontiguousarray(logits[val_dataset.data['Unnamed: 0'].tolist()])).softmax(dim = -1)
         
     encodings = [val_dataset.__getitem__(i) for i in range(len(val_dataset))]
     test_data = val_dataset.get_all()
@@ -185,9 +187,9 @@ def main(
     import random
     for idx, encodings in enumerate(tqdm(new_encodings)):
         if logits_file is not None:
-            output, score, seq_score = evaluate(encodings, sasrec_logits[idx].to(device), temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty)
+            output, score, seq_score = evaluate(encodings, sasrec_logits[idx].to(device), temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams)
         else:
-            output, score, seq_score = evaluate(encodings, cf_logits=None, temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty)
+            output, score, seq_score = evaluate(encodings, cf_logits=None, temperature=temperature, guidance_scale=guidance_scale, length_penalty=length_penalty, num_beams=num_beams)
         if idx == 0:
             print(output)
             print(score)
