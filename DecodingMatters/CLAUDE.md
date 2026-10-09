@@ -60,6 +60,9 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   repetition of history), not catalog coverage.
 
 ## Code gotchas
+- The README results table of the released checkpoints is RLN decoding (`--length_penalty 0.0`, no assistant), **not**
+  what `evaluate.sh` runs (length-normalised): on CDs/Games that baseline is 3-7 SE below the README (EXPERIMENTS.md E5).
+  Compare an assistant with RLN only. Toys is the one row that matches neither (README NDCG/HR ratio looks off).
 - `evaluate2.sh` with `GUIDANCE_SCALE=1.0` ignores the assistant (`evaluate.py` returns early): it equals "RLN only".
 - `evaluate.py` loads the whole logits file with `np.load` in every shard: Books files are 14 GB each (x12 shards = 170 GB
   RAM) -> use `mmap_mode='r'` before running D3 on Books.

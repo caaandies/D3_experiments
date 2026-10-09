@@ -1,7 +1,7 @@
 # Download a released BIGRec checkpoint (Qwen2-0.5B fine-tuned by the authors) into output_dir/<category>/.
 # The huggingface_hub downloader stalled on the xet CDN here, and one curl connection runs at ~0.5 MB/s through the
 # proxy, so the weights are fetched in PARTS parallel byte ranges (resumable). Writes output_dir/<category>/.complete.
-# Usage (from DecodingMatters/): PARTS=4 bash download_checkpoint.sh Video_Games
+# A proxy outage of ~1 h is survived (360 retries x 10 s per part). Usage (from DecodingMatters/): PARTS=4 bash download_checkpoint.sh Video_Games
 set -euo pipefail
 cd "$(dirname "$0")"
 CATEGORY=${1:?usage: bash download_checkpoint.sh <category>}
@@ -26,7 +26,7 @@ if [ ! -f ${W} ] || [ "$(stat -c%s ${W})" != "${size}" ]; then
             while [ "$(stat -c%s ${part} 2>/dev/null || echo 0)" -lt ${want} ]; do
                 have=$(stat -c%s ${part} 2>/dev/null || echo 0)
                 curl -fsSL -r $((start + have))-${end} --connect-timeout 30 --speed-limit 1000 --speed-time 120 \
-                    -o - "${BASE}/model.safetensors" >> ${part} || { n=$((n + 1)); [ ${n} -ge 30 ] && exit 1; sleep 10; }
+                    -o - "${BASE}/model.safetensors" >> ${part} || { n=$((n + 1)); [ ${n} -ge 360 ] && exit 1; sleep 10; }
             done
         ) &
         pids+=($!)

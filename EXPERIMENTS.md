@@ -8,7 +8,7 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   (22,685 rows, 12 shards on GPUs 0-3, ~66 min).
 - Result: HR@5 0.1019, HR@10 0.1167, NDCG@5 0.0905, NDCG@10 0.0953.
 - Reference: paper BIGRec (Qwen1.5-1.8B) HR@10 0.1171, NDCG@10 0.0975; README (0.5B) HR@10 0.120, NDCG@10 0.099.
-- Conclusion: reproduces to within noise (HR@10 SE ~0.002). Source: `output_dir/Sports_and_Outdoors/final_result_test_base.json`.
+- Conclusion: HR@10 is 1.6 SE below the README, NDCG@10 2.0 SE below (SE 0.0021 / 0.0018). Explained in E5: the README table reports RLN decoding, not this length-normalised baseline. Source: `output_dir/Sports_and_Outdoors/final_result_test_base.json`.
 
 ## E2. SASRec assistant, CE vs BCE (2026-10-07)
 - Setup: same grid for both losses, lr {1e-2,1e-3,1e-4} x weight decay {0,1e-6,...,1e-2}, dropout 0.5, hidden 64, 2 blocks,
@@ -52,7 +52,34 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   Paper numbers are single runs with unknown tuning, the comparison is indicative only.
 - Source: `DecodingMatters/sasrec/runs/<category>_{ce,bce}_grid.json`.
 
-## E5. Orchestration vs diversity (planned, not started; design proposed, not yet confirmed by the user)
+## E5. Released LLM checkpoints vs the README, five datasets (2026-10-09)
+- Setup: `USTCbaokq/BIGRec_<category>_0.5B` downloaded with `download_checkpoint.sh` (sha256 of the weights equals the hub's
+  LFS hash for all five). The same random 5000 test rows per dataset (seed 0): baseline = length-normalised beam search, 10
+  beams (`repro_baseline.sh`); RLN only = `--length_penalty 0.0`, no assistant; baseline on 3000 random train rows
+  (`repro_diag.sh`). Sports: the 5000-row runs were made in addition to the full-test run of E1.
+- Result (HR@10 / NDCG@10; SE of HR@10 ~0.004, Books 0.002, Sports 0.0046):
+
+| Dataset | Baseline | RLN only | README | HR@10 of the baseline on train rows |
+|---|---|---|---|---|
+| CDs | 0.0816 / 0.0567 | 0.1066 / 0.0773 | 0.109 / 0.077 | 0.195 |
+| Games | 0.0732 / 0.0445 | 0.0856 / 0.0532 | 0.085 / 0.052 | 0.224 |
+| Toys | 0.0830 / 0.0541 | 0.0852 / 0.0595 | 0.096 / 0.053 | 0.204 |
+| Sports | 0.1152 / 0.0957 | 0.1176 / 0.0989 | 0.120 / 0.099 | 0.270 (E3) |
+| Books | 0.0262 / 0.0159 | 0.0274 / 0.0182 | 0.027 / 0.018 | 0.169 |
+
+- Observations: RLN only matches the README on CDs, Games, Books and Sports (|z| <= 0.5 in HR@10 and NDCG@10); the baseline
+  is 3-7 SE below it on CDs and Games. Toys matches neither: RLN HR@10 is 2.7 SE below, NDCG@10 2.2 SE above; the README's
+  NDCG/HR ratio for Toys (0.55) is atypical (0.61-0.83 elsewhere), possibly a typo; unresolved, a full Toys test (14,095 rows)
+  would tell. Paired gain RLN - baseline in HR@10: CDs +0.0250 (SE 0.0027), Games +0.0124 (0.0021), Toys +0.0022 (0.0015),
+  Sports +0.0024 (0.0011), Books +0.0012 (0.0006). The baseline's HR@10 on train rows is 2.3-6.4x its test value on all
+  five: the checkpoints memorised these rows, as expected if our train split overlaps the authors' (this does not prove
+  the splits are identical).
+- Conclusion: the README table reports RLN decoding of the released checkpoints. The assistant must be compared with RLN
+  only (E6), not with the length-normalised baseline: on CDs and Games RLN alone gives most of the gain.
+- Sources: `output_dir/<category>/final_result_test_n5000_{base,rln}.json`, `final_result_train_n3000_base.json`;
+  table: `python code/compare_readme.py --max_rows 5000 [--tag rln]`.
+
+## E6. Orchestration vs diversity (planned, not started; design proposed, not yet confirmed by the user)
 - Question: is D3's gain from diverse/debiased decoding, or just from ensembling with a second model (SASRec)? Everything is
   compared against the LLM with RLN and no assistant (it differs from D3 in exactly one component).
 - "Ensemble" hypothesis: (1) plain late fusion: rerank the RLN beam's 10 candidates by a weighted sum of LLM and SASRec
@@ -65,6 +92,7 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 - Gate: the paper's gain of the assistant over RLN-only is small (HR@10 Sports +0.0023, Games +0.0035) and the paired SE on
   the full Sports test is ~0.002, so first run RLN-only vs D3 over alpha on a valid subset; if no visible gain, change
   dataset (our CE SASRec is much stronger than the paper's, so the gain may be larger).
-- Plan: all six datasets. LLM checkpoints are released for five (not Instruments). Missing: permuted/popularity logits,
+- Plan: five datasets with a released LLM (Instruments has none and the user decided not to train one); the checkpoints are
+  downloaded and verified (E5). Missing: permuted/popularity logits,
   diversity/bootstrap/late-fusion scripts, `results.jsonl` logging, `np.load` -> mmap for Books.
 - Cost on Sports: alpha sweep ~10 min per value on 3000 valid rows; a full test run ~66 min (Books test is 85k rows).

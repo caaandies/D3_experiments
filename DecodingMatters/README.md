@@ -55,6 +55,9 @@ The results and the parameters of Qwen2-0.5B trained on five Amazon datasets are
 |Sports_and_Outdoors|0.099|0.120|[link](https://huggingface.co/USTCbaokq/BIGRec_Sports_and_Outdoors_0.5B)|
 |Book|0.018|0.027|[link](https://huggingface.co/USTCbaokq/BIGRec_Books_0.5B)|
 
+Reproduction note (this fork): these numbers match decoding with `--length_penalty 0.0` (RLN) and no assistant, not the
+length-normalised `evaluate.sh` baseline, which is 3-7 standard errors lower on CDs and Games; see EXPERIMENTS.md (E5).
+
 
 If you're using this code in your research or applications, please cite our paper using this BibTeX:
 ```bibtex
