@@ -60,3 +60,23 @@ def hr_ndcg_from_ranks(ranks, ks=(5, 10)):
     hit = {k: (ranks < k).astype(float) for k in ks}
     ndcg = {k: np.where(ranks < k, 1.0 / np.log2(ranks + 2.0), 0.0) for k in ks}
     return hit, ndcg
+
+
+def title_groups(by_title):
+    """Group items by title: returns (titles, perm, starts) such that P[:, perm] summed with reduceat(starts) gives per-title mass."""
+    titles = list(by_title)
+    perm = np.concatenate([np.asarray(by_title[t]) for t in titles])
+    starts = np.cumsum([0] + [len(by_title[t]) for t in titles[:-1]])
+    return titles, perm, starts
+
+
+def sasrec_title_probs(logits, row_ids, by_title, chunk=500):
+    """Softmax of the SASRec logits of the given rows, summed over items that share a title: array [n_rows, n_titles] (float32)."""
+    titles, perm, starts = title_groups(by_title)
+    out = np.zeros((len(row_ids), len(titles)), dtype=np.float32)
+    for s in range(0, len(row_ids), chunk):
+        x = np.asarray(logits[list(row_ids[s:s + chunk])], dtype=np.float64)
+        x = np.exp(x - x.max(axis=1, keepdims=True))
+        x /= x.sum(axis=1, keepdims=True)
+        out[s:s + chunk] = np.add.reduceat(x[:, perm], starts, axis=1)
+    return titles, out
