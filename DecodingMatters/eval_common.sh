@@ -19,16 +19,21 @@ run_eval() {
     local n_shards=$(echo ${GPUS} | wc -w)
 
     if [ -f ${out} ] && [ -z "${FORCE:-}" ]; then echo "skip ${out} (exists)"; return; fi
+    [ -z "${RESUME:-}" ] && rm -f ${tmp}/*.json
     python ./code/split.py --input_path ${eval_file} --output_path ${tmp} --n_shards ${n_shards} \
         ${MAX_ROWS:+--max_rows ${MAX_ROWS}}
-    local pids=() i=0
-    for gpu in ${GPUS}; do
+    # RESUME=1: keep the shards whose json already exists (written only when a shard finished) and run the others;
+    # RESUME_SPREAD=1 additionally spreads the pending shards evenly over the distinct GPUs of $GPUS (e.g. after a CUDA OOM).
+    local gpus=(${GPUS}) uniq=($(echo ${GPUS} | tr ' ' '\n' | sort -un)) pids=() i=0 k=0 gpu
+    for i in $(seq 0 $((n_shards - 1))); do
+        if [ -n "${RESUME:-}" ] && [ -f ${tmp}/${i}.json ]; then echo "shard ${i}: finished earlier, skipped"; continue; fi
+        gpu=${gpus[$i]}
+        if [ -n "${RESUME_SPREAD:-}" ]; then gpu=${uniq[$((k % ${#uniq[@]}))]}; k=$((k + 1)); fi
         CUDA_VISIBLE_DEVICES=${gpu} python ./code/evaluate.py \
             --base_model ${MODEL_ROOT}/${category}/ --train_file ${train_file} \
             --info_file ${info_file} --category ${category} \
             --test_data_path ${tmp}/${i}.csv --result_json_data ${tmp}/${i}.json "$@" &
         pids+=($!)
-        i=$((i + 1))
     done
     for pid in "${pids[@]}"; do wait ${pid}; done   # propagates a failing shard under set -e
     python ./code/merge.py --input_path ${tmp} --output_path ${out} --n_shards ${n_shards}
