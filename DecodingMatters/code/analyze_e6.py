@@ -75,6 +75,9 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
         p = base + f'd3_{variant}_a{a}_t1.0.json'
         if os.path.exists(p):
             add(f'D3 a={a}', lists_from_json(p))
+        p = base + f'd3_{variant}_a{a}_b50_t1.0.json'     # D3 with 50 beams: the top 10 of its 50 (sorted by the mixed score)
+        if os.path.exists(p):
+            add(f'D3-50 a={a}', [l[:10] for l in lists_from_json(p)])
     for K in (10, 50):
         p = f'{out_dir}/fusion_{name}_pool{K}.npz'
         if os.path.exists(p):
@@ -94,18 +97,21 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
     open(f'{out_dir}/e6_{name}_accuracy.csv', 'w').write('\n'.join(lines) + '\n')
 
     # 2) decomposition: total = D3 - RLN10; wider pool = RLN50top10 - RLN10; rerank = fuse50 - RLN50top10; search = D3 - fuse50
-    dec = ['alpha,metric,total (D3-RLN10),rerank10 (fuse10-RLN10),wider pool (RLN50-RLN10),rerank50 (fuse50-RLN50),search (D3-fuse50),search vs fuse10 (D3-fuse10)']
+    dec = ['alpha,metric,total (D3-RLN10),rerank10 (fuse10-RLN10),wider pool (RLN50-RLN10),rerank50 (fuse50-RLN50),search (D3-fuse50),search vs fuse10 (D3-fuse10),equal width: D3-50 top10 - fuse50,equal width: D3-50 top10 - RLN-50 top10']
     for a in alphas:
         for m, key in (('HR@10', (0, 10)), ('NDCG@10', (1, 10)), ('HR@5', (0, 5))):
             def arr(run):
                 return scores[run][0][key[0]][key[1]] if run in scores else None
             d3, f10, f50, r10, r50 = arr(f'D3 a={a}'), arr(f'fuse10 a={a}'), arr(f'fuse50 a={a}'), arr('RLN-10'), arr('RLN-50 top10')
+            d350 = arr(f'D3-50 a={a}')
             cells = [fmt(d3 - r10, idx) if d3 is not None else 'n/a',
                      fmt(f10 - r10, idx) if f10 is not None else 'n/a',
                      fmt(r50 - r10, idx) if r50 is not None else 'n/a',
                      fmt(f50 - r50, idx) if f50 is not None and r50 is not None else 'n/a',
                      fmt(d3 - f50, idx) if d3 is not None and f50 is not None else 'n/a',
-                     fmt(d3 - f10, idx) if d3 is not None and f10 is not None else 'n/a']
+                     fmt(d3 - f10, idx) if d3 is not None and f10 is not None else 'n/a',
+                     fmt(d350 - f50, idx) if d350 is not None and f50 is not None else 'n/a',
+                     fmt(d350 - r50, idx) if d350 is not None and r50 is not None else 'n/a']
             dec.append(f'{a},{m},' + ','.join(cells))
     open(f'{out_dir}/e6_{name}_decomposition.csv', 'w').write('\n'.join(dec) + '\n')
 
