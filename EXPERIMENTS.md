@@ -111,7 +111,7 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 | D3 alpha=0.3 | 0.1100 | 0.0647 | +0.0076 [+0.0012; +0.0140] | +0.0008 [-0.0029; +0.0044] |
 | rerank of 50 LLM beams, alpha=0.9 / 0.7 / 0.5 / 0.3 | 0.1114 / 0.1166 / 0.1138 / 0.1142 | 0.0675 / 0.0701 / 0.0695 / 0.0678 | +0.0090 / +0.0142 / +0.0114 / +0.0118 (all CIs > 0) | +0.0036 / +0.0062 / +0.0056 / +0.0039 |
 | rerank of the same 10 beams (any alpha) | 0.1024 | 0.0645-0.0657 | exactly 0 (a hit stays a hit) | +0.0006 ... +0.0018 (CI includes 0 for alpha<=0.7) |
-| diverse beam search lambda=1 / 2 | 0.0846 / 0.0740 | 0.0378 / 0.0400 | -0.0178 / -0.0284 (CIs far below 0) | -0.0261 / -0.0239 |
+| diverse beam search, 10 groups x 1 beam, lambda=1 / 2 (only these two configurations) | 0.0846 / 0.0740 | 0.0378 / 0.0400 | -0.0178 / -0.0284 (CIs far below 0) | -0.0261 / -0.0239 |
 
 - Decomposition (HR@10): total D3 - RLN-10 is +0.0034 ... +0.0088, all CIs above 0, so the assistant does something on this sample. Reordering the
   same 10 candidates cannot change HR@10; a wider LLM-only pool alone gives +0.0030 (CI includes 0); reranking the 50 pool with SASRec gives up to
@@ -130,7 +130,8 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   hit by both, 172 by the LLM only, 187 by SASRec only, 4301 by neither; the two top-10 lists share 3.1 titles on average. D3 closes 9-24% of the gap
   between RLN-10 and the oracle, rerank-50 24-38%.
 - Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling, not like diversification. Lists do not become more diverse, forcing
-  diversity (DBS) lowers accuracy, and the same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering.
+  diversity with diverse beam search lowers accuracy (but only in its most extreme form tried here: 10 groups of ONE beam, lambda 1 and 2; fewer groups with
+  several beams each and smaller lambda were not run, so the DBS accuracy-vs-diversity curve is not traced), and the same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering.
   Not yet shown: that the signal has to be SASRec's knowledge of the user (controls postponed), anything on test (SASRec was selected on valid, valid
   HR@10 0.1012 vs test 0.0823), other datasets, BCE, D3 with 50 beams, the exact best-of-all-titles ceiling for the mixed score.
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
