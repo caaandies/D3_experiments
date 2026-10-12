@@ -37,3 +37,17 @@ and commit messages are in English.
 - Check claims about a paper against the paper's own text (PDF via `pypdf`), not against summaries: summaries from
   web fetch tools were incomplete or wrong more than once here.
 - State what was and was not verified; keep seeds, configs and versions in the run record.
+
+## Reporting results
+- Every result that matters for the paper's question (accuracy, diversity, ablations, controls, anything a conclusion
+  rests on) is described in `EXPERIMENTS.md`: setup, the numbers (table), the reading and its caveats, the source file.
+  Operational numbers (GPU load, run times, memory) do not belong there; they go into `CLAUDE.md`/`README.md` as
+  compute facts when they matter for planning. A result that exists only in the chat or in a csv under `reports/` is not
+  reported.
+- Plots are welcome where they show a dependence at a glance (a metric against alpha, HR against diversity, a
+  decomposition across a grid), next to the table that holds the same numbers. No plot for a single number or just
+  because data exists. Each plot: labelled axes, the uncertainty (paired-bootstrap CI) where one exists, a caption with
+  the rows/split/config. Save a small PNG in `<project>/reports/figures/` (committed), produced by a script under
+  `code/` from the csv/npz in `reports/`, and embed it in `EXPERIMENTS.md` by relative path.
+- matplotlib is not installed in `.venv` yet: add it with a pinned version (and a line in the project's
+  `requirements.txt`) when the first plot is made.
