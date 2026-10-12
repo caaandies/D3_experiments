@@ -96,7 +96,7 @@ rows; `[lo; hi]` = 95% percentile bootstrap interval over rows (B=2000, fixed se
   Consequence: D3 and late fusion (rerank of the LLM-only pool) use the same score and differ only in which candidates survive beam pruning.
   Reordering the same 10 candidates cannot change HR@10, so a 50-beam LLM-only pool is needed for the HR@10 split.
 - Code: `code/{late_fusion,control_rerank,analyze_e6,diversity,plot_e6,check_identity,d3_utils}.py`, `e6_stage1.sh`, `e6_stage2.sh`. (The group-aware `LogitProcesser.py` and `e7_dbs.sh` belong to E7.)
-- Runs (2026-10-09): RLN-only with 10 beams, RLN-only with 50 beams, D3 with CE-SASRec at alpha 0.9 / 0.7 / 0.5 / 0.3 (all 10 beams, `--length_penalty 0.0`, temperature 1.0);
+- Runs (2026-10-09; the D3 50-beam run 2026-10-12): RLN-only with 10 beams, RLN-only with 50 beams, D3 with CE-SASRec at alpha 0.9 / 0.7 / 0.5 / 0.3 (10 beams, `--length_penalty 0.0`, temperature 1.0) and at alpha 0.7 with 50 beams (valid only);
   rerank of the LLM-only pools by the same mixed score (post hoc, fine alpha grid 0 ... 1).
 
 #### E6 terms and notation
@@ -139,7 +139,7 @@ shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank
   +0.0142 (alpha=0.7). D3 minus rerank-50 ("search") is negative: -0.0056 [-0.0098; -0.0016] at 0.9, -0.0070 [-0.0116; -0.0026] at 0.7, -0.0026
   [-0.0074; +0.0018] at 0.5, -0.0042 [-0.0088; +0.0006] at 0.3 (NDCG@10 similar, significantly negative at 0.9, 0.7, 0.3). D3 - rerank-10 is positive
   (= the total), so steering the 10-beam search does find candidates that reordering 10 cannot, but reranking a 50-beam pool finds more.
-  Not matched on beam width: D3 with 50 beams was not run, so "search at equal width" is untested.
+  Not matched on beam width: D3 here has 10 beams, the rerank pool 50; the equal-width comparison (D3 with 50 beams, alpha=0.7) is in "E6 D3 with 50 beams" below.
 - Where D3's new hits come from (vs RLN-10): alpha=0.7: 82 gained / 46 lost, 77 of the 82 are in the LLM's own 50-pool (94%), 60 are in SASRec's top-10, only
   5 outside the pool; alpha=0.5: 121 gained / 77 lost, 106 in the pool; alpha=0.3: 154 gained / 116 lost, 121 in the pool, 33 outside.
 - Diversity (our metrics): D3 does NOT make lists more diverse: within-list BLEU 0.166 (RLN-10) vs 0.166 / 0.166 / 0.163 / 0.157, 5-token-prefix entropy
@@ -155,7 +155,7 @@ shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank
   gain needs user-specific information and grows with the assistant's quality (post-hoc rerank only, see the controls subsection and Figure 3).
   (iv) Test confirmation (same pre-declared grid, 5000 test rows, last subsection): items (i)-(iii) and the rerank-50 gain hold on test; D3's own 10-beam gain is about half the valid size and not
   significant on test (about 40% of the valid size at alpha 0.7 / 0.5), and D3 stays below the rerank of 50 beams at every alpha.
-  Not yet shown: other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control signal, D3 with 50 beams (so "search at equal width" is untested), the exact
+  Not yet shown: other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control signal, D3 with 50 beams on test and at other alphas (valid, alpha=0.7 only: last subsection), the exact
   best-of-all-titles ceiling for the mixed score, the assistant with length normalisation.
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
   tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
@@ -314,9 +314,34 @@ Figure 4. dHR@10 vs RLN-10 as a function of alpha, valid (left, exploration) and
   SASRec of another user +0.0004 / -0.0100 / -0.0190 / -0.0340; popularity 0.0000 / -0.0012 / -0.0110 / -0.0248 (alpha 0.9 / 0.7 / 0.5 / 0.3). Same picture as on valid: a signal that is not about this user
   adds nothing at a small weight and hurts as its weight grows. BCE-SASRec on test (SASRec alone, full test, HR@10 0.0526 vs CE 0.0823, E4): rerank-50 dHR@10 vs the pool order +0.0010 / +0.0026 / -0.0002 / -0.0092
   (best on the fine grid +0.0028 at alpha 0.85, SE 0.0016, against +0.0088 for CE at 0.7): about a third of the CE gain, not distinguishable from 0.
-- Reading: on test the ensemble effect (rerank of a wide LLM pool with the user-specific SASRec) is confirmed at roughly 70-85% of its valid size; the advantage of D3's search inside the beam does not exist (it is
-  negative), and D3's own gain over RLN-10 is not established (point estimates +0.003 to +0.004 at alpha 0.7 / 0.5, CIs include 0). Caveats: one dataset, one SASRec seed, 5000 test rows (not the full test),
-  D3 not run with 50 beams (equal-width search untested), the grid is the only one run on test.
+- Reading: on test the ensemble effect (rerank of a wide LLM pool with the user-specific SASRec) is confirmed at roughly 70-85% of its valid size; D3's search inside a 10-beam beam is worse than reranking a
+  50-beam pool (negative at every alpha; at 50 beams on valid the difference vanishes, see "E6 D3 with 50 beams"), and D3's own 10-beam gain over RLN-10 is not established (point estimates +0.003 to +0.004 at alpha 0.7 / 0.5,
+  CIs include 0). Caveats: one dataset, one SASRec seed, 5000 test rows (not the full test), D3 with 50 beams not run on test, the grid is the only one run on test.
+
+#### E6 D3 with 50 beams: search at equal width (valid, alpha=0.7; 2026-10-12)
+Question left open above: D3 with 10 beams loses to the rerank of a 50-beam LLM pool ("search" < 0), but the two differ in beam width. Run: D3 with CE-SASRec, alpha=0.7, `--num_beams 50`, `--length_penalty 0.0`
+(driver `e6_d3_b50.sh`, tag `d3_ce_a0.7_b50_t1.0`), Games, valid, the same 5000 rows; its first 10 of 50 (sorted by the mixed score) are compared with the top 10 of the rerank of the LLM's own 50 beams
+(`fuse50`, same mixed score, same width) and with RLN-50 top-10. Analysis: `code/analyze_e6.py` (arm "D3-50"; decomposition columns "equal width"), outputs `reports/e6_games_ce_*.csv`.
+
+| arm (valid, 5000 rows) | HR@10 | NDCG@10 | dHR@10 vs RLN-10 | dNDCG@10 vs RLN-10 |
+|---|---|---|---|---|
+| RLN-10 | 0.1024 | 0.0639 | | |
+| RLN-50 top-10 | 0.1054 | 0.0650 | +0.0030 [-0.0008; +0.0068] | +0.0011 [-0.0002; +0.0024] |
+| D3, 10 beams, alpha=0.7 | 0.1096 | 0.0678 | +0.0072 [+0.0026; +0.0114] | +0.0039 [+0.0015; +0.0061] |
+| rerank of the LLM's 50 beams, alpha=0.7 | 0.1166 | 0.0701 | +0.0142 [+0.0092; +0.0194] | +0.0062 [+0.0039; +0.0086] |
+| **D3, 50 beams, alpha=0.7** (top 10 of 50) | **0.1168** | **0.0702** | +0.0144 [+0.0094; +0.0196] | +0.0063 [+0.0039; +0.0087] |
+
+Paired differences at equal width: D3-50 minus rerank-50: dHR@10 **+0.0002 [-0.0004; +0.0010]**, dNDCG@10 +0.0001 [-0.0002; +0.0004]; D3-50 minus RLN-50 top-10 (assistant effect at equal width): +0.0114 [+0.0072; +0.0158] /
++0.0051 [+0.0029; +0.0073]; D3-50 minus D3-10 (what the wider beam gives D3): +0.0072 [+0.0028; +0.0120].
+
+- Top-10 lists: 98.5% of the titles in D3-50's top 10 are among the LLM's own 50 beams (D3-10: 96.4%); hits vs RLN-10: 121 gained / 49 lost, 119 of the 121 gained hits are in the LLM's 50-pool, only 2 outside
+  (88 are in SASRec's own top-10); the oracle gap closed is 38.5% (rerank-50 38.0%); diversity of the D3-50 lists equals that of the rerank (BLEU 0.134 vs 0.135, category entropy 0.675 vs 0.675, coverage
+  0.322 vs 0.320, history repeats 0.129 vs 0.127; RLN-10: 0.166 / 0.772 / 0.334 / 0.103).
+- Deeper ranks (HR@k of the whole 50-list): HR@20 0.1548 vs 0.1438 (RLN-50), dHR +0.0110 [+0.0060; +0.0156]; HR@50 0.2300 vs 0.2146, dHR +0.0154 [+0.0098; +0.0210]; 79% of D3-50's 50 titles are among the LLM's
+  50 beams, so the assistant does bring in new candidates, but they sit beyond the top 10 and do not change HR@10.
+- Reading (valid, alpha=0.7): at equal width, mixing the assistant into the beam search gives the same top-10 as reranking the LLM's wide pool with the same score (dHR@10 +0.0002, CI +-0.0007), so the negative "search"
+  effect of the 10-beam D3 is a beam-width effect: a wider beam recovers it (+0.0072 over D3-10) and nothing beyond the ensemble remains. The assistant steers the deeper ranks (HR@50 +0.015) but not the top 10.
+  Caveats: valid only, one alpha, CE, one SASRec seed; D3-50 on test and at other alphas not run; 50 beams are about five times as wide as the paper's 10 (the paper states no beam width).
 
 ## E7. Diverse beam search: what does forced diversity do to accuracy? (planned; two pilot configurations done, 2026-10-09)
 - Question: E6 only MEASURES diversity (D3 does not change it). Forcing diversity inside the LLM's own decoding, without any assistant, is the causal
