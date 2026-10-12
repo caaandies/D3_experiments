@@ -372,3 +372,14 @@ Paired differences at equal width: D3-50 minus rerank-50: dHR@10 **+0.0002 [-0.0
   (Figure 2 of E6 is the template; no plot is made from the two pilot points alone). Reading: if no DBS configuration gains accuracy, diversity per se is not what helps; if a mild
   setting gains as much as D3 at similar diversity, diversity can substitute the assistant for the HR@10 gain.
 - Caveats: duplicates in the list (9.6 of 10 distinct titles at lambda=1 in the pilot) waste slots; the order across groups is by penalised score; one dataset, valid only.
+
+## E8. Assistant with length normalisation: the missing cell of the 2x2 (planned)
+- Question: E5/E6 showed that removing length normalisation (RLN) alone changes the lists and the accuracy a lot (Games test: BLEU 0.250 -> 0.165), and E6 measured the assistant only on top of RLN. The
+  paper's ablation has the cell "assistant without RLN" ("assistant only", Games 0.0659 vs baseline 0.0610, RLN only 0.0732, D3 0.0767). Here we run our own SASRec in that cell: does the assistant change
+  accuracy and diversity when the default (length-normalised) decoding is kept, and is its effect independent of RLN (interaction)?
+- Mechanism: `--length_penalty 1.0` makes beam search rank a finished title by (cumulative mixed score)/(#tokens). SASRec itself has no length: its item probability is spread over the title tokens by the trie
+  and the whole cumulative mixed sum is divided, so the assistant's part is diluted for long titles.
+- Stage 1 (queued; valid, the same 5000 rows as E6, 10 beams, CE-SASRec, temperature 1.0): length-normalised baseline without assistant (tag `ln`) and D3 with length normalisation at alpha 0.9 / 0.7 / 0.5 / 0.3
+  (tags `d3ln_ce_a<alpha>_t1.0`), `e8_ln.sh`. Analysis: the 2x2 table of HR/NDCG@10 with paired bootstrap CIs (assistant effect under LN vs under RLN, RLN effect with and without assistant), diversity
+  measures per cell. Stage 2 (decided after stage 1): LN with 50 beams and D3-LN with 50 beams at alpha=0.7, to ask whether search differs from rerank when length normalisation is on (needs the rerank
+  to divide the mixed score by the title length). Test only after valid.
