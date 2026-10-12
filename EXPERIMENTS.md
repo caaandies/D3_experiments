@@ -1,11 +1,15 @@
 # Experiment log
 
 Newest last. These entries were written by hand before the `results.jsonl` logging existed; each names its source files.
-Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items. Sports = Sports_and_Outdoors.
+Metrics: HR/NDCG@K; LLM runs use 10 beams unless stated, SASRec is full ranking over all items. Sports = Sports_and_Outdoors.
+Every result that a conclusion rests on is reported here (setup, numbers, reading, caveats, source), with a plot where it shows a dependence
+(figures in `DecodingMatters/reports/figures/`, made by `code/plot_e6.py` from the committed csv). Compute facts (run times, memory) are not
+results; they live in `DecodingMatters/CLAUDE.md`. Notation used throughout: `dHR@10` = paired difference of HR@10 to the named reference on the same
+rows; `[lo; hi]` = 95% percentile bootstrap interval over rows (B=2000, fixed seed); terms of E6/E7 are defined in "E6 terms and notation".
 
 ## E1. Baseline reproduction, Sports (2026-10-07)
-- Setup: data from `prepare_data.sh`; released checkpoint `BIGRec_Sports_and_Outdoors_0.5B`; `evaluate.sh` on the full test
-  (22,685 rows, 12 shards on GPUs 0-3, ~66 min).
+- Setup: data from `prepare_data.sh`; released checkpoint `BIGRec_Sports_and_Outdoors_0.5B`; `evaluate.sh` (length-normalised beam
+  search, 10 beams, no assistant) on the full test (22,685 rows).
 - Result: HR@5 0.1019, HR@10 0.1167, NDCG@5 0.0905, NDCG@10 0.0953.
 - Reference: paper BIGRec (Qwen1.5-1.8B) HR@10 0.1171, NDCG@10 0.0975; README (0.5B) HR@10 0.120, NDCG@10 0.099.
 - Conclusion: HR@10 is 1.6 SE below the README, NDCG@10 2.0 SE below (SE 0.0021 / 0.0018). Explained in E5: the README table reports RLN decoding, not this length-normalised baseline. Source: `output_dir/Sports_and_Outdoors/final_result_test_base.json`.
@@ -82,20 +86,35 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 ## E6. Orchestration vs diversity: ranking vs search, accuracy and diversity as a function of alpha (in progress, started 2026-10-09)
 - Question: is the assistant's gain over RLN-only just a second opinion on the order of the LLM's candidates (ensemble), or does mixing
   into the beam search find other candidates (decoding)? Alpha is never picked: curves over alpha are the result. Scope for now: Games
-  (reproduces the README, E5; paper's D3 gain largest and consistent), CE-SASRec only, no controls, a fixed random 5000 rows of valid
-  (nested seed-0 samples, can be extended), 10 beams in the main arms. Forced diversity (diverse beam search) is studied separately in E7. Design and rationale: the approved plan (kept in the session plan file),
-  summarised here.
+  (reproduces the README, E5; paper's D3 gain largest and consistent), a fixed random 5000 rows of valid (nested seed-0 samples, can be
+  extended), 10 beams in the main arms. Every D3 run uses CE-SASRec; BCE-SASRec and the controls (a second signal that is not about the
+  user) exist only post hoc, as reranks of the 50-beam pool (last subsection). Forced diversity (diverse beam search) is studied separately in E7.
 - Facts verified in the pilot (24-500 Games valid rows): the D3 score of a finished title equals alpha*(LLM-only score) + (1-alpha)*log p_SASRec(title)
   (max error 1.3e-6 over 152 pairs at alpha=0.5, 1.1e-6 over 5000 pairs at alpha=0 where it is exactly log p_SASRec); alpha=1 with a logits file
   equals RLN-only; D3 at alpha=0 recovers SASRec's own ranking (HR@10 0.090 vs 0.092 on 500 rows; the gap is the 10-beam approximation); the
   evaluate.py refactor (mmap + rows before softmax + num_beams) and the group-beam-search changes leave the regular outputs identical.
   Consequence: D3 and late fusion (rerank of the LLM-only pool) use the same score and differ only in which candidates survive beam pruning.
   Reordering the same 10 candidates cannot change HR@10, so a 50-beam LLM-only pool is needed for the HR@10 split.
-- Speed (measured): plain 10-beam run on 5000 rows 8.5-10 min (24 or 12 shards; 24 shards are only ~15% faster, the GPUs are the limit);
-  D3 alpha=0 ran at ~1.9 s/row/shard (8 shards) vs ~1.5 s for plain.
-- Code: `code/{late_fusion,analyze_e6,diversity,check_identity,d3_utils}.py`, `e6_stage1.sh`, `e6_stage2.sh`. (The group-aware `LogitProcesser.py` and `e7_dbs.sh` belong to E7.)
-- Runs (2026-10-09, GPUs 0-3): RLN-only 10 beams, RLN-only 50 beams (11 of 24 shards first died with CUDA OOM: 50 beams x ~300 prompt tokens x 152k
-  vocab; finished with `RESUME=1 RESUME_SPREAD=1`, see `eval_common.sh`), D3 with CE-SASRec at alpha 0.9/0.7/0.5/0.3 (~17 min each). Late fusion = rerank of the LLM-only pool by the same mixed score (post hoc).
+- Code: `code/{late_fusion,control_rerank,analyze_e6,diversity,plot_e6,check_identity,d3_utils}.py`, `e6_stage1.sh`, `e6_stage2.sh`. (The group-aware `LogitProcesser.py` and `e7_dbs.sh` belong to E7.)
+- Runs (2026-10-09): RLN-only with 10 beams, RLN-only with 50 beams, D3 with CE-SASRec at alpha 0.9 / 0.7 / 0.5 / 0.3 (all 10 beams, `--length_penalty 0.0`, temperature 1.0);
+  rerank of the LLM-only pools by the same mixed score (post hoc, fine alpha grid 0 ... 1).
+
+#### E6 terms and notation
+- **RLN-10 / RLN-50**: LLM only, no length normalisation (`--length_penalty 0.0`), 10 / 50 beams; "RLN-50 top-10" = the first 10 of the 50 beams in the LLM's own order. RLN-10 is the
+  reference arm (it differs from D3 in exactly one component, the assistant). The paper's baseline in E5 is the length-normalised decoding; it is not used here.
+- **D3 a=x** (alpha = x): the assistant (SASRec) is mixed into every step of the beam search with weight 1-x; alpha=1 is the assistant off. The score of a finished title is
+  alpha*log P_LLM(title) + (1-alpha)*log P_SASRec(title) (verified numerically below). SASRec has no notion of length: its probability of an item is spread over the title tokens by the title
+  trie, and the cumulative mixed score of a finished title is what beam search ranks (and what length normalisation would divide by #tokens^penalty).
+- **rerank / late fusion (fuse10, fuse50)**: take the beams of an LLM-only run (pool of 10 or 50), compute the SAME mixed score for each title, sort, keep the top 10. No new LLM run, and
+  only the order or the cut changes, never the candidates. **search** effect = D3 minus rerank (the only difference: which candidates survive beam pruning). Decomposition used below:
+  total = D3 - RLN-10; ranking = rerank - LLM order of the same pool; search = D3 - rerank. Reordering the same 10 candidates cannot change HR@10, hence the 50-beam pool.
+- **CE / BCE**: loss of the SASRec assistant (E2, E4). Hit-matching is by title (3.5% of the Games items share a title; the trie sums their probabilities).
+- **Hit decomposition** (D3 vs RLN-10 per row): hits kept / lost / gained; a gained hit is "in the pool" if the title is among the LLM's 50 beams, "borrowed" if it is in SASRec's own top-10.
+- **Oracle** (RLN-10 list vs SASRec's own top-10 over all titles, same rows): HR@10 of the union (either list has the target), the 2x2 split both / LLM only / SASRec only / neither, and the
+  share of the gap (union - RLN-10) that a method closes. It bounds what any combination of these two lists can win.
+- **Slices** (descriptive, fixed in advance, no search for significance): terciles (lowest / middle / highest) of the history length, of the target's train popularity, of the LLM's
+  top-1 sequence score and of the within-list BLEU of the RLN-10 list; binary: target already in the history; SASRec ranks the target in its top-10 or not (this one conditions on an outcome).
+- **Diversity measures**: see "E6 diversity measures in detail" (ours, the paper gives no formulas).
 
 ### E6 results (Games, valid, 5000 rows, CE-SASRec, one seed; paired bootstrap, B=2000, 95% CI; everything exploratory)
 | Run | HR@10 | NDCG@10 | dHR@10 vs RLN-10 | dNDCG@10 vs RLN-10 |
@@ -109,6 +128,12 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 | rerank of 50 LLM beams, alpha=0.9 / 0.7 / 0.5 / 0.3 | 0.1114 / 0.1166 / 0.1138 / 0.1142 | 0.0675 / 0.0701 / 0.0695 / 0.0678 | +0.0090 / +0.0142 / +0.0114 / +0.0118 (all CIs > 0) | +0.0036 / +0.0062 / +0.0056 / +0.0039 |
 | rerank of the same 10 beams (any alpha) | 0.1024 | 0.0645-0.0657 | exactly 0 (a hit stays a hit) | +0.0006 ... +0.0018 (CI includes 0 for alpha<=0.7) |
 
+![Gain over RLN-10 as a function of alpha: D3, rerank of 50 beams, rerank of 10 beams](DecodingMatters/reports/figures/e6_games_alpha_curves.png)
+
+Figure 1. dHR@10 (left) and dNDCG@10 (right) against RLN-10 as a function of alpha (x axis reversed: the assistant's weight grows to the right). Games, valid, 5000 rows, CE-SASRec; bars =
+paired-bootstrap 95% CI, thin blue line = rerank of the 50 beams on a fine alpha grid, dashed = RLN-50 top-10 without any assistant (shaded: its CI). D3 and the rerank of 50 beams are positive and similar in
+shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank of 50 beams is above D3, the rerank of 10 beams is exactly 0 in HR@10. D3's NDCG@10 gain disappears at alpha=0.3.
+
 - Decomposition (HR@10): total D3 - RLN-10 is +0.0034 ... +0.0088, all CIs above 0, so the assistant does something on this sample. Reordering the
   same 10 candidates cannot change HR@10; a wider LLM-only pool alone gives +0.0030 (CI includes 0); reranking the 50 pool with SASRec gives up to
   +0.0142 (alpha=0.7). D3 minus rerank-50 ("search") is negative: -0.0056 [-0.0098; -0.0016] at 0.9, -0.0070 [-0.0116; -0.0026] at 0.7, -0.0026
@@ -120,20 +145,24 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 - Diversity (our metrics): D3 does NOT make lists more diverse: within-list BLEU 0.166 (RLN-10) vs 0.166 / 0.166 / 0.163 / 0.157, 5-token-prefix entropy
   2.07 vs 2.06-2.08, category entropy falls 0.77 -> 0.69-0.75, catalogue coverage falls 0.334 -> 0.30-0.32, repeats of history titles rise 0.103 -> 0.11-0.13,
   mean popularity slightly up. The wider LLM pool raises diversity a little (BLEU 0.141, 7.2 distinct first tokens) with +0.003 HR@10;
+  the rerank of the 50 beams moves toward more diverse lists in BLEU (0.128-0.139) but not in category entropy (0.66-0.71, below RLN-10's 0.77), see Figure 2 and the table in "E6 diversity measures in detail".
 - Oracle: HR@10 of the union of the RLN-10 list and SASRec's own top-10 is 0.1398 (RLN-10 0.1024; SASRec alone, ranked over all titles, 0.1054); 340 rows
   hit by both, 172 by the LLM only, 187 by SASRec only, 4301 by neither; the two top-10 lists share 3.1 titles on average. D3 closes 9-24% of the gap
   between RLN-10 and the oracle, rerank-50 24-38%.
-- Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling, not like diversification. Lists do not become more diverse (what forced
-  diversity does to accuracy is the separate experiment E7), and the same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering.
-  Not yet shown: anything on test (SASRec was selected on valid, valid
-  HR@10 0.1012 vs test 0.0823), other datasets, BCE, D3 with 50 beams, the exact best-of-all-titles ceiling for the mixed score.
+- Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling of an informative signal, not like diversification. (i) Lists do not become more diverse (what forced
+  diversity does to accuracy is the separate experiment E7). (ii) The same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering. (iii) A second signal
+  that is not about this user (another user's SASRec, popularity) gives nothing at a small weight and hurts at a larger one, and a weaker SASRec (BCE) gives less than half of the gain at its best alpha (+0.0044 vs +0.0112 on the fine grid): the
+  gain needs user-specific information and grows with the assistant's quality (post-hoc rerank only, see the last subsection and Figure 3).
+  Not yet shown: anything on test (SASRec was selected on valid, valid HR@10 0.1012 vs test 0.0823), other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control
+  signal, D3 with 50 beams (so "search at equal width" is untested), the exact best-of-all-titles ceiling for the mixed score, the assistant with length normalisation.
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
   tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
   concentrated on homogeneous RLN lists: lists in the most homogeneous BLEU tercile gain +0.0012 [-0.0060; +0.0084] (rerank-50 +0.0060 [-0.0030; +0.0150])
   vs +0.0108 / +0.0096 in the two more diverse terciles; it is positive for every history-length tercile and largest where the LLM's top-1 sequence
   score is highest (confounded with title length). Rows where SASRec itself ranks the target in its top-10 (527 of 5000) gain +0.108 (0.7) / +0.165 (0.5)
   and the other 4473 lose -0.005 / -0.010: this slice conditions on an outcome, it only shows that gains and losses follow where SASRec is right.
-- Reports (small csv, committed): `DecodingMatters/reports/e6_games_ce_{accuracy,decomposition,diversity,hits,oracle,slices}.csv`, `fusion_games_ce_pool{10,50}.{csv,npz}`.
+- Reports (small csv, committed): `DecodingMatters/reports/e6_games_ce_{accuracy,decomposition,diversity,hits,oracle,slices,controls}.csv` (+ `e6_games_ce_controls.txt`), `fusion_games_{ce,bce}_pool{10,50}.{csv,npz}`;
+  figures `reports/figures/e6_games_{alpha_curves,hr_vs_diversity,controls_bce}.png` (`code/plot_e6.py`).
 
 #### E6 late fusion (rerank of the LLM-only pool by the mixed score) in detail
 Same rows, same score alpha*(LLM sequence log-prob) + (1-alpha)*log p_SASRec(title); pool = the beams of an LLM-only (RLN) run, the top 10 are kept.
@@ -196,15 +225,25 @@ Against the RLN-10 reference (HR@10 0.1024, NDCG@10 0.0639), paired bootstrap 95
 | fuse50 a=0.3 | 0.114 | 0.128 | 2.196 | 7.683 | 10.000 | 0.658 | 0.127 | 0.310 | 0.930 | 4.475 |
 
 - (rerank of the same 10 beams is identical to RLN-10 in every column: same titles.)
+
+![HR@10 against list diversity for D3 and rerank of 50 beams](DecodingMatters/reports/figures/e6_games_hr_vs_diversity.png)
+
+Figure 2. HR@10 against two diversity measures of the top-10 list (labels = alpha; the x axis of the left panel is reversed so that more diverse is to the right in both panels). Games, valid, 5000 rows,
+CE-SASRec, no uncertainty bars (diversity values are means over rows; the HR@10 SE is ~0.004). D3 gains accuracy while BLEU barely moves (0.166 -> 0.157 at alpha=0.3) and category entropy
+falls; the rerank of 50 beams moves right in BLEU and left in category entropy: accuracy rises without a consistent increase of diversity.
 - Side result (Games TEST, the 5000 E5 rows, no assistant anywhere): removing length normalisation ALONE changes the lists a lot: baseline (length-normalised) -> RLN-only:
   BLEU 0.250 -> 0.165, prefix entropy 1.72 -> 2.07, distinct first tokens 5.0 -> 6.15, category entropy 0.76 -> 0.78, history repeats 0.079 -> 0.097, coverage 0.330 -> 0.351.
   So a diversity "gain" measured against the default decoding can come from RLN, not from the assistant; against RLN-only the assistant adds none (table above).
-  Open: the paper's Fig. 2 "+TFA" may mean the assistant without RLN (ablation naming); the assistant with length normalisation was not run here.
+  Open: the paper's Fig. 2 "+TFA" may mean the assistant without RLN (ablation naming); the assistant with length normalisation was not run here. That variant is `--length_penalty 1.0` with
+  alpha < 1: beam search then divides the cumulative MIXED score (LLM + SASRec part) of a finished title by its number of tokens, i.e. the assistant would still shape the candidates but long titles
+  are favoured as in the default decoding; it is the paper's "-RLN" ablation row. It would attribute the diversity change of the default-vs-D3 comparison between RLN and the assistant.
 
 #### E6 post-hoc controls and BCE-SASRec (rerank of the 50-beam pool, no new LLM runs; added 2026-10-12)
-Question: does the gain need the second signal to carry information about THIS user? Same mixed score and same 50 LLM candidates, but the second signal is replaced by
+Question: is the assistant's gain a combination of the LLM with information about THIS user, or would any second distribution do? The alternative explanation: a second signal
+of any kind (e.g. a global popularity prior that corrects the LLM's own bias towards certain titles) would change the order or the candidates and help without knowing the user,
+which would be a decoding effect rather than an ensemble of two informative models. Test: same mixed score and same 50 LLM candidates, but the second signal is replaced by
 (a) the SASRec distribution of another user (rows of the sample shuffled, no row keeps its own: same sharpness and popularity profile, wrong user), (b) global popularity
-(train counts + 1, summed over items sharing a title); `code/control_rerank.py`, output `reports/e6_games_ce_controls.txt`. Games, valid, 5000 rows, CE-SASRec for the real signal;
+(train counts + 1, summed over items sharing a title); `code/control_rerank.py`, output `reports/e6_games_ce_controls.{txt,csv}`. Games, valid, 5000 rows, CE-SASRec for the real signal;
 dHR@10 vs the LLM order of the same pool (HR@10 0.1054), paired bootstrap 95% CI. Context: the 10 globally most popular titles alone give HR@10 0.0194.
 
 | second signal | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -217,8 +256,14 @@ Reading: a signal that is not about this user adds nothing at a small weight and
 for reranking a wide LLM pool; D3 steering with a control signal was not run. 4 of 250000 pool entries are unfinished hypotheses (64-token limit, not catalogue titles); they never rank first.
 
 BCE-SASRec instead of CE (the paper's loss; same pools, `code/late_fusion.py`, `reports/fusion_games_bce_pool{10,50}.csv`): SASRec alone on Games valid HR@10 0.0689 (CE 0.1012), test 0.0526 (CE 0.0823).
-Pool 50, dHR@10 vs the LLM order (simple paired SE): alpha=0.9 +0.0026 (0.0013), 0.7 +0.0038 (0.0022), 0.5 -0.0042 (0.0029), 0.3 -0.0124 (0.0034), 0.0 -0.0242 (0.0040); best HR@10 0.1092
-(CE 0.1166). Pool 10: NDCG@10 never above the LLM order (0.0638 at alpha=0.9 vs 0.0639). The gain grows with the quality of the assistant (CE >> BCE).
+Pool 50, dHR@10 vs the LLM order (simple paired SE): alpha=0.9 +0.0026 (0.0013), 0.7 +0.0038 (0.0022), 0.5 -0.0042 (0.0029), 0.3 -0.0124 (0.0034), 0.0 -0.0242 (0.0040); best HR@10 over these four alphas 0.1092
+(CE 0.1166; fine grid: BCE 0.1098 at alpha 0.75). Pool 10: NDCG@10 never above the LLM order (0.0638 at alpha=0.9 vs 0.0639). The gain grows with the quality of the assistant (CE >> BCE).
+
+![Controls and CE vs BCE](DecodingMatters/reports/figures/e6_games_controls_bce.png)
+
+Figure 3. Rerank of the 50 LLM beams, dHR@10 against the LLM order of the same 50 beams. (a) The real SASRec of the user against a second signal that is not about this user (bars: paired-bootstrap
+95% CI); (b) CE- against BCE-SASRec on a fine alpha grid (bands: +-1.96 paired SE of the difference). Games, valid, 5000 rows. Only the real, user-specific, good-quality signal gives a gain at every
+weight; the others add nothing at alpha=0.9 and lose as their weight grows. BCE's best point on the fine grid (alpha 0.75, +0.0044, SE 0.0020) is 40% of CE's (alpha 0.7, +0.0112, SE 0.0022), and BCE loses below alpha 0.6.
 
 ## E7. Diverse beam search: what does forced diversity do to accuracy? (planned; two pilot configurations done, 2026-10-09)
 - Question: E6 only MEASURES diversity (D3 does not change it). Forcing diversity inside the LLM's own decoding, without any assistant, is the causal
@@ -244,8 +289,8 @@ Pool 50, dHR@10 vs the LLM order (simple paired SE): alpha=0.9 +0.0026 (0.0013),
 
   Diversity definitions: see "E6 diversity measures in detail". Both runs raise every diversity measure strongly and cost a lot of accuracy, but this is one corner
   of the DBS family, so it says little about the shape of the curve.
-- Planned (not run): G in {2, 5} x lambda in {0.5, 1} and G=10 with lambda 0.5 (`e7_dbs.sh`, ~18 min each as measured for the two pilots, ~1.5 h in total) to trace the
-  accuracy-vs-diversity curve; analysis: dHR@10 / dNDCG@10 vs RLN-10 with paired bootstrap CIs, diversity measures, and the HR@10-vs-BLEU / distinct-first-tokens plot with the
-  E6 points (RLN-10, RLN-50 top-10, D3 at four alphas, rerank-50) as references. Reading: if no DBS configuration gains accuracy, diversity per se is not what helps; if a mild
+- Planned (not run): G in {2, 5} x lambda in {0.5, 1} and G=10 with lambda 0.5 (`e7_dbs.sh`) to trace the accuracy-vs-diversity curve; analysis: dHR@10 / dNDCG@10 vs RLN-10 with
+  paired bootstrap CIs, diversity measures, and a plot of HR@10 against BLEU / distinct first tokens with the E6 points (RLN-10, RLN-50 top-10, D3 at four alphas, rerank-50) as references
+  (Figure 2 of E6 is the template; no plot is made from the two pilot points alone). Reading: if no DBS configuration gains accuracy, diversity per se is not what helps; if a mild
   setting gains as much as D3 at similar diversity, diversity can substitute the assistant for the HR@10 gain.
 - Caveats: duplicates in the list (9.6 of 10 distinct titles at lambda=1 in the pilot) waste slots; the order across groups is by penalised score; one dataset, valid only.

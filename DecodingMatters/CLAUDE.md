@@ -69,9 +69,12 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
 - `evaluate.py` options added here: `--num_beams`, `--num_beam_groups` + `--diversity_penalty` (diverse beam search; per-token
   `predict_seq_score` is not filled in that mode), logits are memory-mapped and only the shard's rows are read. 50 beams need ~15-20 GB
   per process (prompt x beams x 152k vocab at the first step): at most ~3 shards per GPU, otherwise CUDA OOM. `RESUME=1 RESUME_SPREAD=1`
-  re-runs only the shards without a json (`eval_common.sh`). Measured on 5000 rows: plain 10 beams 9-10 min (24 shards), D3 ~17 min.
-- E6 analysis: `code/analyze_e6.py` (reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`, `diversity.py`,
-  `check_identity.py` (pilot checks of the D3 score identity). Never `pkill -f` a pattern that occurs in your own command line.
+  re-runs only the shards without a json (`eval_common.sh`). Measured on 5000 rows (24 shards on GPUs 0-3): plain 10 beams 9-10 min, D3 ~17 min
+  (~1.9 s/row/shard vs ~1.5 plain), diverse beam search ~18 min, 50 beams ~45 min (plus the OOM episode: 11 of 24 shards died, re-run with RESUME);
+  24 shards are only ~15% faster than 12, the GPUs are the limit.
+- E6 analysis: `code/analyze_e6.py` (reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`, `control_rerank.py`
+  (`--out_csv`), `diversity.py`, `check_identity.py` (pilot checks of the D3 score identity), `plot_e6.py` (figures in `reports/figures/` from the
+  committed csv; matplotlib 3.10.3 is in `.venv`). Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.

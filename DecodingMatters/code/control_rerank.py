@@ -20,7 +20,12 @@ def boot(d, idx):
     return f'{d.mean():+.4f} [{np.percentile(m, 2.5):+.4f}; {np.percentile(m, 97.5):+.4f}]'
 
 
-def main(rln, rln10, logits, category='Video_Games', split='valid', max_rows=5000, alphas=(0.9, 0.7, 0.5, 0.3), data_dir='data', seed=0):
+def boot_ci(d, idx):
+    m = d[idx].mean(axis=1)
+    return d.mean(), np.percentile(m, 2.5), np.percentile(m, 97.5)
+
+
+def main(rln, rln10, logits, category='Video_Games', split='valid', max_rows=5000, alphas=(0.9, 0.7, 0.5, 0.3), data_dir='data', seed=0, out_csv=None):
     alphas = [float(a) for a in (alphas if isinstance(alphas, (list, tuple)) else [alphas])]
     rows = sampled_rows(glob.glob(f'{data_dir}/Amazon/{split}/{category}_5_*11.csv')[0], max_rows)
     _, by_title = load_catalog(glob.glob(f'{data_dir}/Amazon/info/{category}_5_*.txt')[0])
@@ -71,12 +76,17 @@ def main(rln, rln10, logits, category='Video_Games', split='valid', max_rows=500
     pop_hit = np.mean([targets[k] in top_pop for k in range(n)])
     print(f'rows {n}; RLN-10 HR@10 {h10[10].mean():.4f}; 50-pool in LLM order (top 10) {ref_hit[10].mean():.4f}; the 10 globally most popular titles alone: HR@10 {pop_hit:.4f}')
     print(f'{"second signal":26s} {"alpha":>5s} {"HR@10":>7s} {"NDCG@10":>8s}  {"dHR@10 vs LLM order of the pool":34s} {"dHR@10 vs RLN-10":34s}')
+    table = ['signal,alpha,HR@10,NDCG@10,dHR@10_vs_pool,dHR@10_lo,dHR@10_hi,dHR@10_vs_RLN10,dHR@10_vs_RLN10_lo,dHR@10_vs_RLN10_hi']
     for name, qq in q.items():
         for a in alphas:
             s = a * llm + (1 - a) * qq
             order = np.argsort(-s, axis=1, kind='stable')[:, :10]
             hit, ndcg = metrics(lambda k: order[k])
             print(f'{name:26s} {a:5.1f} {hit[10].mean():7.4f} {ndcg[10].mean():8.4f}  {boot(hit[10] - ref_hit[10], idx):34s} {boot(hit[10] - h10[10], idx):34s}')
+            c1, c2 = boot_ci(hit[10] - ref_hit[10], idx), boot_ci(hit[10] - h10[10], idx)
+            table.append(f'{name},{a},{hit[10].mean():.4f},{ndcg[10].mean():.4f},' + ','.join(f'{v:.4f}' for v in (*c1, *c2)))
+    if out_csv:
+        open(out_csv, 'w').write('\n'.join(table) + '\n')
 
 
 if __name__ == '__main__':

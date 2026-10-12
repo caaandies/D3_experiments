@@ -9,3 +9,4 @@ pandas
 numpy
 tqdm
 sentencepiece
+matplotlib==3.10.3

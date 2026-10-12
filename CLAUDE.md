@@ -49,5 +49,4 @@ and commit messages are in English.
   because data exists. Each plot: labelled axes, the uncertainty (paired-bootstrap CI) where one exists, a caption with
   the rows/split/config. Save a small PNG in `<project>/reports/figures/` (committed), produced by a script under
   `code/` from the csv/npz in `reports/`, and embed it in `EXPERIMENTS.md` by relative path.
-- matplotlib is not installed in `.venv` yet: add it with a pinned version (and a line in the project's
-  `requirements.txt`) when the first plot is made.
+- matplotlib 3.10.3 is installed in `.venv` (pinned, listed in the project's `requirements.txt`); use the `Agg` backend.
