@@ -2,6 +2,7 @@
   e6_games_alpha_curves.png     dHR@10 / dNDCG@10 vs RLN-10 as a function of alpha: D3, rerank of the 50-beam pool, rerank of the 10-beam pool
   e6_games_hr_vs_diversity.png  HR@10 against two list-diversity measures (alpha is only the curve parameter)
   e6_games_controls_bce.png     (a) rerank of the 50-beam pool with a non-personal second signal, (b) CE-SASRec vs BCE-SASRec
+  e6_games_valid_vs_test.png    dHR@10 vs RLN-10 as a function of alpha on valid (exploration) and on test (confirmation, same grid, same plot)
 """
 import os
 import re
@@ -68,6 +69,31 @@ def fig_alpha_curves():
     fig.savefig(f'{OUT}/e6_games_alpha_curves.png', dpi=130)
 
 
+def fig_valid_vs_test():
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3), sharey=True)
+    for ax, split, name in ((axes[0], 'valid', 'e6_games_ce_accuracy.csv'), (axes[1], 'test', 'e6_games_test_ce_accuracy.csv')):
+        df = pd.read_csv(f'{R}/{name}').set_index('run')
+        tab = {run: parse_ci(v) for run, v in df['dHR@10 vs RLN-10 [95% CI]'].items()}
+        ax.axhline(0, color=C['rln'], lw=0.8)
+        r50 = tab['RLN-50 top10']
+        ax.axhspan(r50[1], r50[2], color=C['rln'], alpha=0.07)
+        ax.axhline(r50[0], color=C['rln'], lw=1, ls='--', label='RLN-50 top-10 (no assistant), shaded: its CI')
+        for key, prefix, label, dx in (('fuse10', 'fuse10', 'rerank of the 10 LLM beams', -0.012), ('D3', 'D3', 'D3 (assistant inside the beam search)', 0.0),
+                                       ('fuse50', 'fuse50', 'rerank of the 50 LLM beams', 0.012)):
+            y, lo, hi = series({'HR@10': tab}['HR@10'], prefix)
+            errbar(ax, ALPHAS, y, lo, hi, C[key], label, dx)
+        ax.set_title(f'{split}: HR@10 of RLN-10 = {df.loc["RLN-10", "HR@10"]:.4f}', fontsize=9)
+        ax.set_xlabel('alpha (weight of the LLM; 1 = assistant off)')
+        ax.set_xlim(1.0, 0.25)
+        ax.grid(alpha=0.25)
+    axes[0].set_ylabel('dHR@10 vs RLN-10')
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, fontsize=8, loc='lower center', ncol=4)
+    fig.suptitle('Games, CE-SASRec, 5000 rows per split: the pre-declared alpha grid on valid (exploration) and on test (confirmation); bars = paired-bootstrap 95% CI', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0.07, 1, 0.95))
+    fig.savefig(f'{OUT}/e6_games_valid_vs_test.png', dpi=130)
+
+
 def fig_diversity():
     d = pd.read_csv(f'{R}/e6_games_ce_diversity.csv', index_col=0)
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.3))
@@ -129,3 +155,4 @@ if __name__ == '__main__':
     fig_alpha_curves()
     fig_diversity()
     fig_controls_bce()
+    fig_valid_vs_test()

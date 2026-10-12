@@ -86,8 +86,8 @@ rows; `[lo; hi]` = 95% percentile bootstrap interval over rows (B=2000, fixed se
 ## E6. Orchestration vs diversity: ranking vs search, accuracy and diversity as a function of alpha (in progress, started 2026-10-09)
 - Question: is the assistant's gain over RLN-only just a second opinion on the order of the LLM's candidates (ensemble), or does mixing
   into the beam search find other candidates (decoding)? Alpha is never picked: curves over alpha are the result. Scope for now: Games
-  (reproduces the README, E5; paper's D3 gain largest and consistent), a fixed random 5000 rows of valid (nested seed-0 samples, can be
-  extended), 10 beams in the main arms. Every D3 run uses CE-SASRec; BCE-SASRec and the controls (a second signal that is not about the
+  (reproduces the README, E5; paper's D3 gain largest and consistent), a fixed random 5000 rows of valid for exploration and the 5000 test rows of E5 for confirmation
+  (nested seed-0 samples, can be extended), 10 beams in the main arms. Every D3 run uses CE-SASRec; BCE-SASRec and the controls (a second signal that is not about the
   user) exist only post hoc, as reranks of the 50-beam pool (last subsection). Forced diversity (diverse beam search) is studied separately in E7.
 - Facts verified in the pilot (24-500 Games valid rows): the D3 score of a finished title equals alpha*(LLM-only score) + (1-alpha)*log p_SASRec(title)
   (max error 1.3e-6 over 152 pairs at alpha=0.5, 1.1e-6 over 5000 pairs at alpha=0 where it is exactly log p_SASRec); alpha=1 with a logits file
@@ -152,9 +152,11 @@ shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank
 - Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling of an informative signal, not like diversification. (i) Lists do not become more diverse (what forced
   diversity does to accuracy is the separate experiment E7). (ii) The same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering. (iii) A second signal
   that is not about this user (another user's SASRec, popularity) gives nothing at a small weight and hurts at a larger one, and a weaker SASRec (BCE) gives less than half of the gain at its best alpha (+0.0044 vs +0.0112 on the fine grid): the
-  gain needs user-specific information and grows with the assistant's quality (post-hoc rerank only, see the last subsection and Figure 3).
-  Not yet shown: anything on test (SASRec was selected on valid, valid HR@10 0.1012 vs test 0.0823), other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control
-  signal, D3 with 50 beams (so "search at equal width" is untested), the exact best-of-all-titles ceiling for the mixed score, the assistant with length normalisation.
+  gain needs user-specific information and grows with the assistant's quality (post-hoc rerank only, see the controls subsection and Figure 3).
+  (iv) Test confirmation (same pre-declared grid, 5000 test rows, last subsection): items (i)-(iii) and the rerank-50 gain hold on test; D3's own 10-beam gain is about half the valid size and not
+  significant on test (about 40% of the valid size at alpha 0.7 / 0.5), and D3 stays below the rerank of 50 beams at every alpha.
+  Not yet shown: other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control signal, D3 with 50 beams (so "search at equal width" is untested), the exact
+  best-of-all-titles ceiling for the mixed score, the assistant with length normalisation.
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
   tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
   concentrated on homogeneous RLN lists: lists in the most homogeneous BLEU tercile gain +0.0012 [-0.0060; +0.0084] (rerank-50 +0.0060 [-0.0030; +0.0150])
@@ -162,7 +164,8 @@ shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank
   score is highest (confounded with title length). Rows where SASRec itself ranks the target in its top-10 (527 of 5000) gain +0.108 (0.7) / +0.165 (0.5)
   and the other 4473 lose -0.005 / -0.010: this slice conditions on an outcome, it only shows that gains and losses follow where SASRec is right.
 - Reports (small csv, committed): `DecodingMatters/reports/e6_games_ce_{accuracy,decomposition,diversity,hits,oracle,slices,controls}.csv` (+ `e6_games_ce_controls.txt`), `fusion_games_{ce,bce}_pool{10,50}.{csv,npz}`;
-  figures `reports/figures/e6_games_{alpha_curves,hr_vs_diversity,controls_bce}.png` (`code/plot_e6.py`).
+  test confirmation: `reports/e6_games_test_ce_*.csv`, `fusion_games_test_{ce,bce}_pool{10,50}.{csv,npz}`, `e6_games_test_ce_controls.{csv,txt}`;
+  figures `reports/figures/e6_games_{alpha_curves,hr_vs_diversity,controls_bce,valid_vs_test}.png` (`code/plot_e6.py`).
 
 #### E6 late fusion (rerank of the LLM-only pool by the mixed score) in detail
 Same rows, same score alpha*(LLM sequence log-prob) + (1-alpha)*log p_SASRec(title); pool = the beams of an LLM-only (RLN) run, the top 10 are kept.
@@ -264,6 +267,56 @@ Pool 50, dHR@10 vs the LLM order (simple paired SE): alpha=0.9 +0.0026 (0.0013),
 Figure 3. Rerank of the 50 LLM beams, dHR@10 against the LLM order of the same 50 beams. (a) The real SASRec of the user against a second signal that is not about this user (bars: paired-bootstrap
 95% CI); (b) CE- against BCE-SASRec on a fine alpha grid (bands: +-1.96 paired SE of the difference). Games, valid, 5000 rows. Only the real, user-specific, good-quality signal gives a gain at every
 weight; the others add nothing at alpha=0.9 and lose as their weight grows. BCE's best point on the fine grid (alpha 0.75, +0.0044, SE 0.0020) is 40% of CE's (alpha 0.7, +0.0112, SE 0.0022), and BCE loses below alpha 0.6.
+
+#### E6 test confirmation (the pre-declared alpha grid on the 5000 test rows of E5; 2026-10-12)
+Why: SASRec's configuration and early-stopping epoch were chosen on valid (its HR@10 is 0.1012 on valid and 0.0823 on test), so the valid effect can be optimistic. Setup: the same four alphas
+(0.9 / 0.7 / 0.5 / 0.3), CE-SASRec, `--length_penalty 0.0`, 10 beams; RLN-10 on these rows is the E5 run; new runs: RLN-50 and D3 at four alphas; rerank (CE and BCE), controls, oracle, slices and
+diversity as on valid. Test was used once for this grid; no alpha was selected and nothing was changed after seeing the numbers. Outputs: `reports/e6_games_test_ce_*.csv`,
+`reports/fusion_games_test_{ce,bce}_pool{10,50}.{csv,npz}`, `reports/e6_games_test_ce_controls.{csv,txt}`; the same scripts with `--split test`. HR@10 of RLN-10 is 0.0856 (valid 0.1024), RLN-50
+top-10 0.0878, SASRec alone ranked over all titles 0.0854 (valid 0.1054), oracle union of the RLN-10 list and SASRec's top-10 0.1184 (valid 0.1398).
+
+dHR@10 vs RLN-10 (paired bootstrap 95% CI), valid and test:
+
+| arm | split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|---|
+| D3 (10 beams) | valid | +0.0034 [+0.0006; +0.0062] | +0.0072 [+0.0026; +0.0114] | +0.0088 [+0.0032; +0.0144] | +0.0076 [+0.0012; +0.0140] |
+| D3 (10 beams) | test | +0.0006 [-0.0018; +0.0032] | +0.0030 [-0.0012; +0.0072] | +0.0038 [-0.0014; +0.0090] | +0.0004 [-0.0058; +0.0064] |
+| rerank of 50 beams | valid | +0.0090 [+0.0050; +0.0130] | +0.0142 [+0.0092; +0.0194] | +0.0114 [+0.0060; +0.0168] | +0.0118 [+0.0056; +0.0176] |
+| rerank of 50 beams | test | +0.0074 [+0.0032; +0.0116] | +0.0110 [+0.0060; +0.0162] | +0.0096 [+0.0040; +0.0154] | +0.0084 [+0.0024; +0.0144] |
+| search = D3 - rerank-50 | valid | -0.0056 [-0.0098; -0.0016] | -0.0070 [-0.0116; -0.0026] | -0.0026 [-0.0074; +0.0018] | -0.0042 [-0.0088; +0.0006] |
+| search = D3 - rerank-50 | test | -0.0068 [-0.0110; -0.0024] | -0.0080 [-0.0124; -0.0032] | -0.0058 [-0.0106; -0.0014] | -0.0080 [-0.0126; -0.0034] |
+
+RLN-50 top-10 minus RLN-10: valid +0.0030 [-0.0008; +0.0068], test +0.0022 [-0.0020; +0.0064]. Rerank of the same 10 beams: dHR@10 exactly 0 on both splits.
+dNDCG@10 on test: D3 +0.0004 / +0.0010 / +0.0002 / -0.0032 (all CIs include 0; the last [-0.0064; +0.0000]); rerank-50 +0.0030 [+0.0013; +0.0047], +0.0040 [+0.0018; +0.0065], +0.0025 [-0.0003; +0.0054], +0.0003.
+
+![dHR@10 as a function of alpha on valid and on test](DecodingMatters/reports/figures/e6_games_valid_vs_test.png)
+
+Figure 4. dHR@10 vs RLN-10 as a function of alpha, valid (left, exploration) and test (right, confirmation): D3, rerank of 50 beams, rerank of 10 beams; dashed = RLN-50 top-10 without assistant
+(shaded: its CI). Games, CE-SASRec, 5000 rows per split, paired-bootstrap 95% CI.
+
+- Confirmed on test: the rerank of the 50 beams gains over RLN-10 at every alpha, with CIs above 0 (+0.0074 ... +0.0110, 71-84% of the valid size) and over the LLM order of the same pool
+  (+0.0052 [+0.0024; +0.0080] at 0.9, +0.0088 [+0.0046; +0.0130] at 0.7, +0.0074 at 0.5, +0.0062 [+0.0004; +0.0120] at 0.3); the "search" term (D3 minus rerank-50) is negative at every alpha, now
+  with all four CIs below 0. So the ensemble reading holds on test, and steering a 10-beam search with the mixed score is worse than reranking a 50-beam LLM pool at every alpha.
+- NOT confirmed: D3's own gain over RLN-10. On test it is +0.0004 ... +0.0038 with every CI including 0 (valid: +0.0034 ... +0.0088, all above 0), about 40% of the valid size at alpha 0.7 / 0.5
+  and nothing at 0.3 / 0.9 (paired SE ~0.002-0.003 per point on 5000 rows, so a true effect of +0.003 would not be detected). The valid D3 effect was probably partly optimistic (SASRec selected on valid)
+  and the D3 gain over RLN-10 at 10 beams is, at best, small.
+- Where the hits come from (D3 vs RLN-10, test): alpha=0.7: 65 gained / 50 lost, 58 of the 65 in the LLM's 50-pool (89%), 40 in SASRec's top-10, 7 outside the pool; alpha=0.5: 97 / 78, 84 in the pool,
+  13 outside; alpha=0.3: 116 / 114, 89 in the pool, 27 outside (valid, alpha=0.7: 82 / 46, 77 in the pool).
+- Diversity on test (same measures): D3 does not make lists more diverse: within-list BLEU 0.165 (RLN-10) vs 0.166 / 0.168 / 0.166 / 0.161, category entropy 0.783 -> 0.751 / 0.719 / 0.707 / 0.708,
+  coverage 0.351 -> 0.338 / 0.320 / 0.315 / 0.312, history repeats 0.097 -> 0.105-0.120; rerank-50: BLEU 0.124-0.136 but category entropy 0.67-0.72, as on valid.
+- Slices on test (alpha=0.7; terciles are lowest / middle / highest): head targets (highest train popularity) +0.0101 [+0.0006; +0.0196] (rerank-50 +0.0315 [+0.0190; +0.0440]), tail and middle
+  -0.0006 / -0.0006 (valid: no gain for tail targets either); the most homogeneous RLN lists (highest BLEU tercile) +0.0006 [-0.0078; +0.0090], middle 0.0000, the most diverse lists
+  +0.0084 [+0.0006; +0.0162]: the gain is not concentrated on homogeneous lists (valid: +0.0012 on the most homogeneous tercile). Rows where SASRec ranks the target in its top-10 (427 of 5000)
+  gain +0.0913 [+0.0656; +0.1218] and the rest lose -0.0052 [-0.0090; -0.0015] (the same outcome-conditioned pattern as on valid).
+- Oracle on test: 263 rows hit by both, 165 by the LLM only, 164 by SASRec only, 4408 by neither; the top-10 lists share 2.8 titles. Share of the gap (oracle - RLN-10) closed: D3 1.8% / 9.1% / 11.6% /
+  1.2% (alpha 0.9 / 0.7 / 0.5 / 0.3), rerank-50 22.6% / 33.5% / 29.3% / 25.6%.
+- Controls on test (rerank of the 50 beams, dHR@10 vs the LLM order of the pool, `e6_games_test_ce_controls.txt`): SASRec of this user +0.0052 / +0.0088 / +0.0074 / +0.0062 (all CIs above 0);
+  SASRec of another user +0.0004 / -0.0100 / -0.0190 / -0.0340; popularity 0.0000 / -0.0012 / -0.0110 / -0.0248 (alpha 0.9 / 0.7 / 0.5 / 0.3). Same picture as on valid: a signal that is not about this user
+  adds nothing at a small weight and hurts as its weight grows. BCE-SASRec on test (SASRec alone, full test, HR@10 0.0526 vs CE 0.0823, E4): rerank-50 dHR@10 vs the pool order +0.0010 / +0.0026 / -0.0002 / -0.0092
+  (best on the fine grid +0.0028 at alpha 0.85, SE 0.0016, against +0.0088 for CE at 0.7): about a third of the CE gain, not distinguishable from 0.
+- Reading: on test the ensemble effect (rerank of a wide LLM pool with the user-specific SASRec) is confirmed at roughly 70-85% of its valid size; the advantage of D3's search inside the beam does not exist (it is
+  negative), and D3's own gain over RLN-10 is not established (point estimates +0.003 to +0.004 at alpha 0.7 / 0.5, CIs include 0). Caveats: one dataset, one SASRec seed, 5000 test rows (not the full test),
+  D3 not run with 50 beams (equal-width search untested), the grid is the only one run on test.
 
 ## E7. Diverse beam search: what does forced diversity do to accuracy? (planned; two pilot configurations done, 2026-10-09)
 - Question: E6 only MEASURES diversity (D3 does not change it). Forcing diversity inside the LLM's own decoding, without any assistant, is the causal
