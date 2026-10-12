@@ -180,3 +180,31 @@ Against the RLN-10 reference (HR@10 0.1024, NDCG@10 0.0639), paired bootstrap 95
   0.2-0.75 with the maximum 0.1166 at alpha=0.7; neighbouring alphas differ within noise (paired SE of the difference to the LLM order 0.002-0.003), read it as
   a plateau, not a sharp optimum. SASRec's order alone over the 50 LLM candidates (alpha=0) already gives HR@10 0.1102 vs 0.1054 for the LLM order.
 - Source: `DecodingMatters/reports/fusion_games_ce_pool{10,50}.csv` (fine alpha grid, simple paired SE) and `e6_games_ce_accuracy.csv` (bootstrap CIs); code `code/late_fusion.py`.
+
+#### E6 diversity measures in detail (`code/diversity.py`; our operationalisation, the paper gives no formulas)
+- `bleu`: mean pairwise smoothed BLEU-4 (add-one smoothing for n>1, no brevity penalty) between the first 5 Qwen tokens of the 10 titles of a list, over ordered pairs;
+  HIGHER = more similar titles = more homogeneous (the paper measures BLEU of the first 5 tokens too, Fig. 1).
+- `prefix_entropy`: entropy (nats) of the distribution of the 5-token prefixes inside the list (max ln 10 = 2.30; lower = more homogeneous); `first_tokens`: distinct first tokens;
+  `distinct`: distinct titles in the list; `cat_entropy`: entropy of the second-level Amazon category of the 10 items; `hist_repeat`: share of recommended titles already in the history.
+- Catalogue level over all 5000 rows: `coverage` = distinct recommended items / catalogue, `gini` of the exposure, `mean_log_pop` = mean log(1 + train count) of the recommended items.
+
+| run | HR@10 | bleu | prefix_entropy | first_tokens | distinct | cat_entropy | hist_repeat | coverage | gini | mean_log_pop |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RLN-10 | 0.102 | 0.166 | 2.068 | 6.235 | 10.000 | 0.772 | 0.103 | 0.334 | 0.924 | 4.369 |
+| RLN-50 top10 | 0.105 | 0.141 | 2.171 | 7.158 | 10.000 | 0.733 | 0.106 | 0.340 | 0.923 | 4.433 |
+| D3 a=0.9 | 0.106 | 0.166 | 2.064 | 6.244 | 10.000 | 0.745 | 0.111 | 0.324 | 0.927 | 4.393 |
+| D3 a=0.7 | 0.110 | 0.166 | 2.060 | 6.317 | 10.000 | 0.708 | 0.123 | 0.311 | 0.931 | 4.421 |
+| D3 a=0.5 | 0.111 | 0.163 | 2.066 | 6.431 | 10.000 | 0.695 | 0.128 | 0.304 | 0.933 | 4.419 |
+| D3 a=0.3 | 0.110 | 0.157 | 2.080 | 6.596 | 10.000 | 0.690 | 0.126 | 0.301 | 0.930 | 4.381 |
+| fuse50 a=0.9 | 0.111 | 0.139 | 2.176 | 7.266 | 10.000 | 0.707 | 0.115 | 0.330 | 0.926 | 4.463 |
+| fuse50 a=0.7 | 0.117 | 0.135 | 2.186 | 7.447 | 10.000 | 0.675 | 0.127 | 0.320 | 0.929 | 4.488 |
+| fuse50 a=0.5 | 0.114 | 0.131 | 2.192 | 7.598 | 10.000 | 0.658 | 0.129 | 0.314 | 0.930 | 4.485 |
+| fuse50 a=0.3 | 0.114 | 0.128 | 2.196 | 7.683 | 10.000 | 0.658 | 0.127 | 0.310 | 0.930 | 4.475 |
+| DBS l=1.0 | 0.085 | 0.088 | 2.201 | 8.221 | 9.577 | 0.950 | 0.086 | 0.285 | 0.938 | 4.304 |
+| DBS l=2.0 | 0.074 | 0.055 | 2.287 | 9.644 | 9.938 | 1.069 | 0.063 | 0.282 | 0.937 | 4.123 |
+
+- (rerank of the same 10 beams is identical to RLN-10 in every column: same titles.)
+- Side result (Games TEST, the 5000 E5 rows, no assistant anywhere): removing length normalisation ALONE changes the lists a lot: baseline (length-normalised) -> RLN-only:
+  BLEU 0.250 -> 0.165, prefix entropy 1.72 -> 2.07, distinct first tokens 5.0 -> 6.15, category entropy 0.76 -> 0.78, history repeats 0.079 -> 0.097, coverage 0.330 -> 0.351.
+  So a diversity "gain" measured against the default decoding can come from RLN, not from the assistant; against RLN-only the assistant adds none (table above).
+  Open: the paper's Fig. 2 "+TFA" may mean the assistant without RLN (ablation naming); the assistant with length normalisation was not run here.
