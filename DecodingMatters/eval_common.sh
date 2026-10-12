@@ -35,7 +35,9 @@ run_eval() {
             --test_data_path ${tmp}/${i}.csv --result_json_data ${tmp}/${i}.json "$@" &
         pids+=($!)
     done
-    for pid in "${pids[@]}"; do wait ${pid}; done   # propagates a failing shard under set -e
+    local failed=0
+    for pid in "${pids[@]}"; do wait ${pid} || failed=1; done   # wait for ALL shards (no orphans), then report a failure
+    if [ ${failed} -ne 0 ]; then echo "run_eval ${category} ${tag}: some shards failed (rerun with RESUME=1 RESUME_SPREAD=1)"; return 1; fi
     python ./code/merge.py --input_path ${tmp} --output_path ${out} --n_shards ${n_shards}
     python ./code/calc.py --path ${out} --item_path ${info_file}
 }
