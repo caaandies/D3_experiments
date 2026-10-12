@@ -125,7 +125,7 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   between RLN-10 and the oracle, rerank-50 24-38%.
 - Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling, not like diversification. Lists do not become more diverse (what forced
   diversity does to accuracy is the separate experiment E7), and the same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering.
-  Not yet shown: that the signal has to be SASRec's knowledge of the user (controls postponed), anything on test (SASRec was selected on valid, valid
+  Not yet shown: anything on test (SASRec was selected on valid, valid
   HR@10 0.1012 vs test 0.0823), other datasets, BCE, D3 with 50 beams, the exact best-of-all-titles ceiling for the mixed score.
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
   tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
@@ -200,6 +200,25 @@ Against the RLN-10 reference (HR@10 0.1024, NDCG@10 0.0639), paired bootstrap 95
   BLEU 0.250 -> 0.165, prefix entropy 1.72 -> 2.07, distinct first tokens 5.0 -> 6.15, category entropy 0.76 -> 0.78, history repeats 0.079 -> 0.097, coverage 0.330 -> 0.351.
   So a diversity "gain" measured against the default decoding can come from RLN, not from the assistant; against RLN-only the assistant adds none (table above).
   Open: the paper's Fig. 2 "+TFA" may mean the assistant without RLN (ablation naming); the assistant with length normalisation was not run here.
+
+#### E6 post-hoc controls and BCE-SASRec (rerank of the 50-beam pool, no new LLM runs; added 2026-10-12)
+Question: does the gain need the second signal to carry information about THIS user? Same mixed score and same 50 LLM candidates, but the second signal is replaced by
+(a) the SASRec distribution of another user (rows of the sample shuffled, no row keeps its own: same sharpness and popularity profile, wrong user), (b) global popularity
+(train counts + 1, summed over items sharing a title); `code/control_rerank.py`, output `reports/e6_games_ce_controls.txt`. Games, valid, 5000 rows, CE-SASRec for the real signal;
+dHR@10 vs the LLM order of the same pool (HR@10 0.1054), paired bootstrap 95% CI. Context: the 10 globally most popular titles alone give HR@10 0.0194.
+
+| second signal | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|
+| SASRec of this user (CE) | +0.0060 [+0.0034; +0.0088] | +0.0112 [+0.0072; +0.0156] | +0.0084 [+0.0032; +0.0136] | +0.0088 [+0.0028; +0.0146] |
+| SASRec of another user | +0.0006 [-0.0020; +0.0032] | -0.0076 [-0.0128; -0.0026] | -0.0220 [-0.0290; -0.0154] | -0.0392 [-0.0474; -0.0316] |
+| popularity | -0.0004 [-0.0026; +0.0018] | -0.0024 [-0.0062; +0.0014] | -0.0140 [-0.0196; -0.0086] | -0.0312 [-0.0386; -0.0242] |
+
+Reading: a signal that is not about this user adds nothing at a small weight and hurts as its weight grows; the gain needs the user-specific information of SASRec. This holds
+for reranking a wide LLM pool; D3 steering with a control signal was not run. 4 of 250000 pool entries are unfinished hypotheses (64-token limit, not catalogue titles); they never rank first.
+
+BCE-SASRec instead of CE (the paper's loss; same pools, `code/late_fusion.py`, `reports/fusion_games_bce_pool{10,50}.csv`): SASRec alone on Games valid HR@10 0.0689 (CE 0.1012), test 0.0526 (CE 0.0823).
+Pool 50, dHR@10 vs the LLM order (simple paired SE): alpha=0.9 +0.0026 (0.0013), 0.7 +0.0038 (0.0022), 0.5 -0.0042 (0.0029), 0.3 -0.0124 (0.0034), 0.0 -0.0242 (0.0040); best HR@10 0.1092
+(CE 0.1166). Pool 10: NDCG@10 never above the LLM order (0.0638 at alpha=0.9 vs 0.0639). The gain grows with the quality of the assistant (CE >> BCE).
 
 ## E7. Diverse beam search: what does forced diversity do to accuracy? (planned; two pilot configurations done, 2026-10-09)
 - Question: E6 only MEASURES diversity (D3 does not change it). Forcing diversity inside the LLM's own decoding, without any assistant, is the causal
