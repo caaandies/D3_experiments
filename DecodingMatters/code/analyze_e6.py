@@ -2,7 +2,7 @@
 oracle/complementarity and slices, for the runs of one dataset on one fixed row sample (no alpha is picked: everything is reported).
 
 Runs are found by file name in output_dir/<category>/final_result_<split>_n<rows>_<tag>.json:
-  rln, rln_b50, d3_<variant>_a<alpha>_t1.0, dbs_l<lambda>; late-fusion orders come from reports/fusion_<name>_pool{10,50}.npz.
+  rln, rln_b50, d3_<variant>_a<alpha>_t1.0; late-fusion orders come from reports/fusion_<name>_pool{10,50}.npz.
 Usage (from DecodingMatters/): python code/analyze_e6.py --category Video_Games --variant ce --name games_ce
 """
 import ast
@@ -52,9 +52,8 @@ def fmt(d, idx):
 
 
 def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', name='games_ce', alphas=(0.9, 0.7, 0.5, 0.3),
-         dbs=(1.0, 2.0), out_dir='reports', data_dir='data'):
+         out_dir='reports', data_dir='data'):
     alphas = [float(a) for a in (alphas if isinstance(alphas, (list, tuple)) else [alphas])]
-    dbs = [float(a) for a in (dbs if isinstance(dbs, (list, tuple)) else [dbs])]
     csv = glob.glob(f'{data_dir}/Amazon/{split}/{category}_5_*11.csv')[0]
     rows = sampled_rows(csv, max_rows)
     targets = [norm_title(t) for t in rows['item_title']]
@@ -76,10 +75,6 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
         p = base + f'd3_{variant}_a{a}_t1.0.json'
         if os.path.exists(p):
             add(f'D3 a={a}', lists_from_json(p))
-    for lam in dbs:
-        p = base + f'dbs_l{lam}.json'
-        if os.path.exists(p):
-            add(f'DBS l={lam}', lists_from_json(p))
     for K in (10, 50):
         p = f'{out_dir}/fusion_{name}_pool{K}.npz'
         if os.path.exists(p):
@@ -136,7 +131,7 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
     sas_lists = [[titles_all[j] for j in r] for r in sas_top10]
     pool50 = [set(l) for l in lists_from_json(base + 'rln_b50.json')] if os.path.exists(base + 'rln_b50.json') else None
     hd = ['run,kept,lost,gained,gained & target in SASRec top-10,gained & target in the LLM 50-pool,gained & outside the 50-pool']
-    for k in [r for r in runs if r.startswith('D3') or r.startswith('DBS') or r.startswith('fuse')]:
+    for k in [r for r in runs if r.startswith('D3') or r.startswith('fuse')]:
         h = scores[k][0][0][10]
         kept, lost, gained = int(((h == 1) & (ref_hit[10] == 1)).sum()), int(((h == 0) & (ref_hit[10] == 1)).sum()), (h == 1) & (ref_hit[10] == 0)
         in_sas = gained & (sas_rank < 10)
