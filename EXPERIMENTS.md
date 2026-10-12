@@ -141,3 +141,42 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
   and the other 4473 lose -0.005 / -0.010: this slice conditions on an outcome, it only shows that gains and losses follow where SASRec is right.
 - Reports (small csv, committed): `DecodingMatters/reports/e6_games_ce_{accuracy,decomposition,diversity,hits,oracle,slices}.csv`, `fusion_games_ce_pool{10,50}.{csv,npz}`.
 
+#### E6 late fusion (rerank of the LLM-only pool by the mixed score) in detail
+Same rows, same score alpha*(LLM sequence log-prob) + (1-alpha)*log p_SASRec(title); pool = the beams of an LLM-only (RLN) run, the top 10 are kept.
+alpha=1 is the LLM order of the pool, alpha=0 is SASRec's order of the pool. The pool-50 run needs a 50-beam LLM decoding (~5x the width of RLN-10).
+
+| alpha | pool 10: HR@5 | HR@10 | NDCG@5 | NDCG@10 | pool 50: HR@5 | HR@10 | NDCG@5 | NDCG@10 |
+|---|---|---|---|---|---|---|---|---|
+| 0.0 | 0.07820 | 0.10240 | 0.05535 | 0.06330 | 0.07380 | 0.11020 | 0.05166 | 0.06336 |
+| 0.1 | 0.07840 | 0.10240 | 0.05598 | 0.06388 | 0.07560 | 0.11220 | 0.05314 | 0.06494 |
+| 0.2 | 0.07800 | 0.10240 | 0.05611 | 0.06416 | 0.07700 | 0.11420 | 0.05430 | 0.06631 |
+| 0.3 | 0.07860 | 0.10240 | 0.05665 | 0.06450 | 0.07700 | 0.11420 | 0.05561 | 0.06779 |
+| 0.4 | 0.07820 | 0.10240 | 0.05735 | 0.06536 | 0.08080 | 0.11480 | 0.05770 | 0.06876 |
+| 0.5 | 0.07860 | 0.10240 | 0.05782 | 0.06574 | 0.08280 | 0.11380 | 0.05940 | 0.06947 |
+| 0.6 | 0.07920 | 0.10240 | 0.05796 | 0.06566 | 0.08220 | 0.11460 | 0.05905 | 0.06953 |
+| 0.7 | 0.07900 | 0.10240 | 0.05758 | 0.06532 | 0.08040 | 0.11660 | 0.05833 | 0.07008 |
+| 0.8 | 0.07940 | 0.10240 | 0.05785 | 0.06535 | 0.08060 | 0.11320 | 0.05848 | 0.06891 |
+| 0.9 | 0.07840 | 0.10240 | 0.05698 | 0.06483 | 0.07900 | 0.11140 | 0.05718 | 0.06748 |
+| 0.95 | 0.07780 | 0.10240 | 0.05679 | 0.06483 | 0.07780 | 0.10760 | 0.05652 | 0.06610 |
+| 1.0 | 0.07620 | 0.10240 | 0.05538 | 0.06390 | 0.07600 | 0.10540 | 0.05551 | 0.06503 |
+
+Against the RLN-10 reference (HR@10 0.1024, NDCG@10 0.0639), paired bootstrap 95% CI (B=2000):
+
+| Variant | HR@5 | HR@10 | NDCG@10 | dHR@10 | dNDCG@10 |
+|---|---|---|---|---|---|
+| fuse10 a=0.9 | 0.0784 | 0.1024 | 0.0648 | +0.0000 [+0.0000; +0.0000] | +0.0009 [+0.0001; +0.0017] |
+| fuse10 a=0.7 | 0.0790 | 0.1024 | 0.0653 | +0.0000 [+0.0000; +0.0000] | +0.0014 [-0.0001; +0.0030] |
+| fuse10 a=0.5 | 0.0786 | 0.1024 | 0.0657 | +0.0000 [+0.0000; +0.0000] | +0.0018 [-0.0001; +0.0039] |
+| fuse10 a=0.3 | 0.0786 | 0.1024 | 0.0645 | +0.0000 [+0.0000; +0.0000] | +0.0006 [-0.0017; +0.0029] |
+| RLN-50 top10 | 0.0760 | 0.1054 | 0.0650 | +0.0030 [-0.0008; +0.0068] | +0.0011 [-0.0002; +0.0024] |
+| fuse50 a=0.9 | 0.0790 | 0.1114 | 0.0675 | +0.0090 [+0.0050; +0.0130] | +0.0036 [+0.0020; +0.0051] |
+| fuse50 a=0.7 | 0.0804 | 0.1166 | 0.0701 | +0.0142 [+0.0092; +0.0194] | +0.0062 [+0.0039; +0.0086] |
+| fuse50 a=0.5 | 0.0828 | 0.1138 | 0.0695 | +0.0114 [+0.0060; +0.0168] | +0.0056 [+0.0025; +0.0086] |
+| fuse50 a=0.3 | 0.0770 | 0.1142 | 0.0678 | +0.0118 [+0.0056; +0.0176] | +0.0039 [+0.0004; +0.0073] |
+
+- Pool 10: only the order inside the same 10 titles changes, so HR@10 is exactly the same for every alpha; HR@5 rises from 0.0762 to 0.078-0.079 and
+  NDCG@10 by at most +0.0018 (alpha=0.5, CI includes 0).
+- Pool 50: the main part of the gain; SASRec can lift a title from the middle of the LLM list into the top 10. HR@10 stays at 0.114-0.117 for alpha in
+  0.2-0.75 with the maximum 0.1166 at alpha=0.7; neighbouring alphas differ within noise (paired SE of the difference to the LLM order 0.002-0.003), read it as
+  a plateau, not a sharp optimum. SASRec's order alone over the 50 LLM candidates (alpha=0) already gives HR@10 0.1102 vs 0.1054 for the LLM order.
+- Source: `DecodingMatters/reports/fusion_games_ce_pool{10,50}.csv` (fine alpha grid, simple paired SE) and `e6_games_ce_accuracy.csv` (bootstrap CIs); code `code/late_fusion.py`.
