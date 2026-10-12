@@ -96,5 +96,48 @@ Metrics: HR/NDCG@K; LLM runs use 10 beams, SASRec is full ranking over all items
 - Code: `code/{late_fusion,analyze_e6,diversity,check_identity,d3_utils}.py`, `e6_stage1.sh`, `e6_stage2.sh`; diverse beam search needs
   `LogitProcesser.py` to count steps per group (done, tested on 24 rows: 10 catalogue titles per row; with lambda=1 some lists contain
   duplicates, 6 of 24 rows).
-- Results: stage 1 (RLN-only 10 / 50 beams) and the free late-fusion curve first, then D3 points and diverse beam search; see below once done.
+- Runs (2026-10-09, GPUs 0-3): RLN-only 10 beams, RLN-only 50 beams (11 of 24 shards first died with CUDA OOM: 50 beams x ~300 prompt tokens x 152k
+  vocab; finished with `RESUME=1 RESUME_SPREAD=1`, see `eval_common.sh`), D3 with CE-SASRec at alpha 0.9/0.7/0.5/0.3 (~17 min each), diverse beam
+  search lambda 1 and 2 (10 groups of one beam). Late fusion = rerank of the LLM-only pool by the same mixed score (post hoc).
+
+### E6 results (Games, valid, 5000 rows, CE-SASRec, one seed; paired bootstrap, B=2000, 95% CI; everything exploratory)
+| Run | HR@10 | NDCG@10 | dHR@10 vs RLN-10 | dNDCG@10 vs RLN-10 |
+|---|---|---|---|---|
+| RLN-10 (reference) | 0.1024 | 0.0639 | | |
+| RLN-50, its top-10 | 0.1054 | 0.0650 | +0.0030 [-0.0008; +0.0068] | +0.0011 [-0.0002; +0.0024] |
+| D3 alpha=0.9 | 0.1058 | 0.0659 | +0.0034 [+0.0006; +0.0062] | +0.0020 [+0.0008; +0.0033] |
+| D3 alpha=0.7 | 0.1096 | 0.0678 | +0.0072 [+0.0026; +0.0114] | +0.0039 [+0.0015; +0.0061] |
+| D3 alpha=0.5 | 0.1112 | 0.0682 | +0.0088 [+0.0032; +0.0144] | +0.0043 [+0.0012; +0.0073] |
+| D3 alpha=0.3 | 0.1100 | 0.0647 | +0.0076 [+0.0012; +0.0140] | +0.0008 [-0.0029; +0.0044] |
+| rerank of 50 LLM beams, alpha=0.9 / 0.7 / 0.5 / 0.3 | 0.1114 / 0.1166 / 0.1138 / 0.1142 | 0.0675 / 0.0701 / 0.0695 / 0.0678 | +0.0090 / +0.0142 / +0.0114 / +0.0118 (all CIs > 0) | +0.0036 / +0.0062 / +0.0056 / +0.0039 |
+| rerank of the same 10 beams (any alpha) | 0.1024 | 0.0645-0.0657 | exactly 0 (a hit stays a hit) | +0.0006 ... +0.0018 (CI includes 0 for alpha<=0.7) |
+| diverse beam search lambda=1 / 2 | 0.0846 / 0.0740 | 0.0378 / 0.0400 | -0.0178 / -0.0284 (CIs far below 0) | -0.0261 / -0.0239 |
+
+- Decomposition (HR@10): total D3 - RLN-10 is +0.0034 ... +0.0088, all CIs above 0, so the assistant does something on this sample. Reordering the
+  same 10 candidates cannot change HR@10; a wider LLM-only pool alone gives +0.0030 (CI includes 0); reranking the 50 pool with SASRec gives up to
+  +0.0142 (alpha=0.7). D3 minus rerank-50 ("search") is negative: -0.0056 [-0.0098; -0.0016] at 0.9, -0.0070 [-0.0116; -0.0026] at 0.7, -0.0026
+  [-0.0074; +0.0018] at 0.5, -0.0042 [-0.0088; +0.0006] at 0.3 (NDCG@10 similar, significantly negative at 0.9, 0.7, 0.3). D3 - rerank-10 is positive
+  (= the total), so steering the 10-beam search does find candidates that reordering 10 cannot, but reranking a 50-beam pool finds more.
+  Not matched on beam width: D3 with 50 beams was not run, so "search at equal width" is untested.
+- Where D3's new hits come from (vs RLN-10): alpha=0.7: 82 gained / 46 lost, 77 of the 82 are in the LLM's own 50-pool (94%), 60 are in SASRec's top-10, only
+  5 outside the pool; alpha=0.5: 121 gained / 77 lost, 106 in the pool; alpha=0.3: 154 gained / 116 lost, 121 in the pool, 33 outside.
+- Diversity (our metrics): D3 does NOT make lists more diverse: within-list BLEU 0.166 (RLN-10) vs 0.166 / 0.166 / 0.163 / 0.157, 5-token-prefix entropy
+  2.07 vs 2.06-2.08, category entropy falls 0.77 -> 0.69-0.75, catalogue coverage falls 0.334 -> 0.30-0.32, repeats of history titles rise 0.103 -> 0.11-0.13,
+  mean popularity slightly up. The wider LLM pool raises diversity a little (BLEU 0.141, 7.2 distinct first tokens) with +0.003 HR@10; diverse beam
+  search raises it a lot (BLEU 0.088 / 0.055, distinct first tokens 8.2 / 9.6, category entropy 0.95 / 1.07; 9.6 / 9.9 distinct titles per list) and costs
+  accuracy (-0.018 / -0.028 HR@10: 79-80 hits gained, 168-222 lost).
+- Oracle: HR@10 of the union of the RLN-10 list and SASRec's own top-10 is 0.1398 (RLN-10 0.1024; SASRec alone, ranked over all titles, 0.1054); 340 rows
+  hit by both, 172 by the LLM only, 187 by SASRec only, 4301 by neither; the two top-10 lists share 3.1 titles on average. D3 closes 9-24% of the gap
+  between RLN-10 and the oracle, rerank-50 24-38%.
+- Provisional reading (Games, valid, CE, one seed): the gain behaves like ensembling, not like diversification. Lists do not become more diverse, forcing
+  diversity (DBS) lowers accuracy, and the same mixed score applied post hoc to a wider LLM list does as well or better than D3's 10-beam steering.
+  Not yet shown: that the signal has to be SASRec's knowledge of the user (controls postponed), anything on test (SASRec was selected on valid, valid
+  HR@10 0.1012 vs test 0.0823), other datasets, BCE, D3 with 50 beams, the exact best-of-all-titles ceiling for the mixed score.
+- Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
+  tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
+  concentrated on homogeneous RLN lists: lists in the most homogeneous BLEU tercile gain +0.0012 [-0.0060; +0.0084] (rerank-50 +0.0060 [-0.0030; +0.0150])
+  vs +0.0108 / +0.0096 in the two more diverse terciles; it is positive for every history-length tercile and largest where the LLM's top-1 sequence
+  score is highest (confounded with title length). Rows where SASRec itself ranks the target in its top-10 (527 of 5000) gain +0.108 (0.7) / +0.165 (0.5)
+  and the other 4473 lose -0.005 / -0.010: this slice conditions on an outcome, it only shows that gains and losses follow where SASRec is right.
+- Reports (small csv, committed): `DecodingMatters/reports/e6_games_ce_{accuracy,decomposition,diversity,hits,oracle,slices}.csv`, `fusion_games_ce_pool{10,50}.{csv,npz}`.
 

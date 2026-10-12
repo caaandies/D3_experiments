@@ -24,11 +24,16 @@ def lists_from_json(path):
     return [[norm_title(p) for p in as_list(r['predict'])] for r in json.load(open(path))]
 
 
-def lists_from_npz(npz, alpha):
-    a = int(np.argmin(np.abs(npz['alphas'] - alpha)))
-    assert abs(npz['alphas'][a] - alpha) < 1e-9, f'alpha {alpha} not in the fusion grid'
-    titles = [json.loads(t) for t in npz['titles']]
-    return [[titles[r][j] for j in npz['order'][a][r]] for r in range(len(titles))]
+def load_npz(path):
+    z = np.load(path)   # NpzFile re-reads and decompresses an array on EVERY access: read each once
+    return {'alphas': z['alphas'], 'order': z['order'], 'titles': [json.loads(t) for t in z['titles']]}
+
+
+def lists_from_npz(z, alpha):
+    a = int(np.argmin(np.abs(z['alphas'] - alpha)))
+    assert abs(z['alphas'][a] - alpha) < 1e-9, f'alpha {alpha} not in the fusion grid'
+    order, titles = z['order'][a], z['titles']
+    return [[titles[r][j] for j in order[r]] for r in range(len(titles))]
 
 
 def per_row(lists, targets):
@@ -43,7 +48,7 @@ def ci(d, idx):
 
 def fmt(d, idx):
     m, lo, hi = ci(d, idx)
-    return f'{m:+.4f} [{lo:+.4f}, {hi:+.4f}]'
+    return f'{m:+.4f} [{lo:+.4f}; {hi:+.4f}]'   # ';' inside the interval keeps the csv columns intact
 
 
 def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', name='games_ce', alphas=(0.9, 0.7, 0.5, 0.3),
@@ -78,7 +83,7 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
     for K in (10, 50):
         p = f'{out_dir}/fusion_{name}_pool{K}.npz'
         if os.path.exists(p):
-            z = np.load(p)
+            z = load_npz(p)
             for a in alphas:
                 add(f'fuse{K} a={a}', lists_from_npz(z, a))
     assert 'RLN-10' in runs, 'the RLN-10 reference run is missing'

@@ -66,6 +66,12 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
 - `evaluate2.sh` with `GUIDANCE_SCALE=1.0` ignores the assistant (`evaluate.py` returns early): it equals "RLN only".
 - `evaluate.py` loads the whole logits file with `np.load` in every shard: Books files are 14 GB each (x12 shards = 170 GB
   RAM) -> use `mmap_mode='r'` before running D3 on Books.
+- `evaluate.py` options added here: `--num_beams`, `--num_beam_groups` + `--diversity_penalty` (diverse beam search; per-token
+  `predict_seq_score` is not filled in that mode), logits are memory-mapped and only the shard's rows are read. 50 beams need ~15-20 GB
+  per process (prompt x beams x 152k vocab at the first step): at most ~3 shards per GPU, otherwise CUDA OOM. `RESUME=1 RESUME_SPREAD=1`
+  re-runs only the shards without a json (`eval_common.sh`). Measured on 5000 rows: plain 10 beams 9-10 min (24 shards), D3 ~17 min.
+- E6 analysis: `code/analyze_e6.py` (reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`, `diversity.py`,
+  `check_identity.py` (pilot checks of the D3 score identity). Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.
