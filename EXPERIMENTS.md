@@ -83,7 +83,7 @@ rows; `[lo; hi]` = 95% percentile bootstrap interval over rows (B=2000, fixed se
 - Sources: `output_dir/<category>/final_result_test_n5000_{base,rln}.json`, `final_result_train_n3000_base.json`;
   table: `python code/compare_readme.py --max_rows 5000 [--tag rln]`.
 
-## E6. Orchestration vs diversity: ranking vs search, accuracy and diversity as a function of alpha (in progress, started 2026-10-09)
+## E6. Orchestration vs diversity: ranking vs search, accuracy and diversity as a function of alpha (Games finished 2026-10-13; started 2026-10-09)
 - Question: is the assistant's gain over RLN-only just a second opinion on the order of the LLM's candidates (ensemble), or does mixing
   into the beam search find other candidates (decoding)? Alpha is never picked: curves over alpha are the result. Scope for now: Games
   (reproduces the README, E5; paper's D3 gain largest and consistent), a fixed random 5000 rows of valid for exploration and the 5000 test rows of E5 for confirmation
@@ -155,8 +155,8 @@ shape for HR@10 (a broad plateau at alpha 0.3-0.7, no sharp optimum); the rerank
   gain needs user-specific information and grows with the assistant's quality (post-hoc rerank only, see the controls subsection and Figure 3).
   (iv) Test confirmation (same pre-declared grid, 5000 test rows, last subsection): items (i)-(iii) and the rerank-50 gain hold on test; D3's own 10-beam gain is about half the valid size and not
   significant on test (about 40% of the valid size at alpha 0.7 / 0.5), and D3 stays below the rerank of 50 beams at every alpha.
-  Not yet shown: other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control signal, D3 with 50 beams on test and at other alphas (valid, alpha=0.7 only: last subsection), the exact
-  best-of-all-titles ceiling for the mixed score, the assistant with length normalisation.
+  Not yet shown: other datasets, several SASRec seeds, D3 steering (not only rerank) with BCE or with a control signal, D3 with 50 beams at other alphas (alpha=0.7 only, valid and test: last subsection), the exact
+  best-of-all-titles ceiling for the mixed score, the assistant with length normalisation (E8).
 - Slices (descriptive, fixed variables, D3 alpha=0.7 / 0.5 and rerank-50 alpha=0.7; terciles are lowest / middle / highest): no gain where the target is a
   tail item (dHR@10 -0.0025 [-0.0057; +0.0006] at 0.7), +0.011 / +0.0125 in the middle / head terciles (rerank-50 +0.030 for head); the gain is not
   concentrated on homogeneous RLN lists: lists in the most homogeneous BLEU tercile gain +0.0012 [-0.0060; +0.0084] (rerank-50 +0.0060 [-0.0030; +0.0150])
@@ -315,10 +315,10 @@ Figure 4. dHR@10 vs RLN-10 as a function of alpha, valid (left, exploration) and
   adds nothing at a small weight and hurts as its weight grows. BCE-SASRec on test (SASRec alone, full test, HR@10 0.0526 vs CE 0.0823, E4): rerank-50 dHR@10 vs the pool order +0.0010 / +0.0026 / -0.0002 / -0.0092
   (best on the fine grid +0.0028 at alpha 0.85, SE 0.0016, against +0.0088 for CE at 0.7): about a third of the CE gain, not distinguishable from 0.
 - Reading: on test the ensemble effect (rerank of a wide LLM pool with the user-specific SASRec) is confirmed at roughly 70-85% of its valid size; D3's search inside a 10-beam beam is worse than reranking a
-  50-beam pool (negative at every alpha; at 50 beams on valid the difference vanishes, see "E6 D3 with 50 beams"), and D3's own 10-beam gain over RLN-10 is not established (point estimates +0.003 to +0.004 at alpha 0.7 / 0.5,
-  CIs include 0). Caveats: one dataset, one SASRec seed, 5000 test rows (not the full test), D3 with 50 beams not run on test, the grid is the only one run on test.
+  50-beam pool (negative at every alpha; at 50 beams the difference vanishes on valid and test, see "E6 D3 with 50 beams"), and D3's own 10-beam gain over RLN-10 is not established (point estimates +0.003 to +0.004 at alpha 0.7 / 0.5,
+  CIs include 0). Caveats: one dataset, one SASRec seed, 5000 test rows (not the full test), the grid is the only one run on test.
 
-#### E6 D3 with 50 beams: search at equal width (valid, alpha=0.7; 2026-10-12)
+#### E6 D3 with 50 beams: search at equal width (alpha=0.7; valid 2026-10-12, test 2026-10-13)
 Question left open above: D3 with 10 beams loses to the rerank of a 50-beam LLM pool ("search" < 0), but the two differ in beam width. Run: D3 with CE-SASRec, alpha=0.7, `--num_beams 50`, `--length_penalty 0.0`
 (driver `e6_d3_b50.sh`, tag `d3_ce_a0.7_b50_t1.0`), Games, valid, the same 5000 rows; its first 10 of 50 (sorted by the mixed score) are compared with the top 10 of the rerank of the LLM's own 50 beams
 (`fuse50`, same mixed score, same width) and with RLN-50 top-10. Analysis: `code/analyze_e6.py` (arm "D3-50"; decomposition columns "equal width"), outputs `reports/e6_games_ce_*.csv`.
@@ -339,11 +339,24 @@ Paired differences at equal width: D3-50 minus rerank-50: dHR@10 **+0.0002 [-0.0
   0.322 vs 0.320, history repeats 0.129 vs 0.127; RLN-10: 0.166 / 0.772 / 0.334 / 0.103).
 - Deeper ranks (HR@k of the whole 50-list): HR@20 0.1548 vs 0.1438 (RLN-50), dHR +0.0110 [+0.0060; +0.0156]; HR@50 0.2300 vs 0.2146, dHR +0.0154 [+0.0098; +0.0210]; 79% of D3-50's 50 titles are among the LLM's
   50 beams, so the assistant does bring in new candidates, but they sit beyond the top 10 and do not change HR@10.
-- Reading (valid, alpha=0.7): at equal width, mixing the assistant into the beam search gives the same top-10 as reranking the LLM's wide pool with the same score (dHR@10 +0.0002, CI +-0.0007), so the negative "search"
-  effect of the 10-beam D3 is a beam-width effect: a wider beam recovers it (+0.0072 over D3-10) and nothing beyond the ensemble remains. The assistant steers the deeper ranks (HR@50 +0.015) but not the top 10.
-  Caveats: valid only, one alpha, CE, one SASRec seed; D3-50 on test and at other alphas not run; 50 beams are about five times as wide as the paper's 10 (the paper states no beam width).
+- Test (the 5000 E5 test rows, same run, same analysis; RLN-10 HR@10 0.0856, NDCG@10 0.0532): D3-50 HR@10 0.0960, NDCG@10 0.0570 (dHR@10 vs RLN-10 +0.0104 [+0.0054; +0.0156], dNDCG@10 +0.0038 [+0.0015; +0.0062]);
+  rerank-50 0.0966 / 0.0572; RLN-50 top-10 0.0878 / 0.0543; D3-10 0.0886 / 0.0542. Equal width: D3-50 minus rerank-50 dHR@10 **-0.0006 [-0.0014; +0.0000]**, dNDCG@10 -0.0003 [-0.0005; -0.0000]; D3-50 minus RLN-50 top-10
+  +0.0082 [+0.0038; +0.0126] / +0.0026 [+0.0006; +0.0046]; D3-50 minus D3-10 +0.0074 [+0.0028; +0.0118]. 98.1% of D3-50's top-10 titles are among the LLM's 50 beams; hits vs RLN-10: 108 gained / 56 lost, all 108
+  gained hits are in the LLM's 50-pool (0 outside); oracle gap closed 31.7% (rerank-50 33.5%); diversity as the rerank (BLEU 0.132 vs 0.131, category entropy 0.690 vs 0.687, coverage 0.338 vs 0.335). Deeper ranks: HR@20 0.1352 vs 0.1252
+  (RLN-50), +0.0100 [+0.0054; +0.0148]; HR@50 0.2016 vs 0.1900, +0.0116 [+0.0062; +0.0168]; 78% of D3-50's 50 titles are among the LLM's 50 beams.
+- Reading (valid and test, alpha=0.7): at equal width, mixing the assistant into the beam search gives the same top-10 as reranking the LLM's wide pool with the same score (valid dHR@10 +0.0002 [-0.0004; +0.0010], test -0.0006
+  [-0.0014; +0.0000]; NDCG@10 differences <= 0.0003), so the negative "search" effect of the 10-beam D3 is a beam-width effect: a wider beam recovers it (+0.0072 / +0.0074 over D3-10) and nothing beyond the ensemble remains in the
+  top 10. The assistant steers the deeper ranks (HR@50 +0.015 valid, +0.012 test) but not the top 10.
+  Caveats: one alpha (0.7, chosen because the rerank-50 maximum is there on both splits: the point with the most room for a difference), CE, one SASRec seed, 5000 rows per split; 50 beams are about five times as wide as the
+  paper's 10 (the paper states no beam width).
 
-## E7. Diverse beam search: what does forced diversity do to accuracy? (planned; two pilot configurations done, 2026-10-09)
+- **E6 conclusion (Games, CE-SASRec, one seed; valid exploration, test confirmation).** The assistant's gain over RLN-only decoding is an ensemble effect: SASRec's user-specific signal reorders the LLM's wide candidate list
+  (rerank of 50 beams: dHR@10 +0.0074 ... +0.0142 over RLN-10, CIs above 0 on valid and test). Mixing it into the beam search adds nothing at equal width (D3 with 50 beams = rerank of 50 beams, differences <= 0.0006), is worse at
+  10 beams (the narrow beam prunes candidates the wide pool keeps; its own gain over RLN-10 is +0.0072 on valid and not significant, +0.0030, on test), does not make lists more diverse (BLEU, prefix and category entropy, coverage
+  unchanged or worse), gets nothing from a non-personal signal in place of the real one (another user's SASRec and popularity give 0 or lose), and grows with SASRec quality (CE vs BCE). Open: other datasets, SASRec seeds, other alphas
+  at 50 beams, the full test split.
+
+## E7. Diverse beam search: what does forced diversity do to accuracy? (valid, seven configurations; two run 2026-10-09, five 2026-10-13)
 - Question: E6 only MEASURES diversity (D3 does not change it). Forcing diversity inside the LLM's own decoding, without any assistant, is the causal
   check: does a more diverse top-10 cost or buy accuracy, and where does it sit next to D3 and the rerank of a wider LLM pool on the HR@10-vs-diversity plane?
   The paper cites diverse beam search (DBS, Vijayakumar et al. 2016) in related work but compares only temperature (which raises diversity and lowers accuracy).
@@ -355,31 +368,83 @@ Paired differences at equal width: D3-50 minus rerank-50: dHR@10 **+0.0002 [-0.0
 - Code: `LogitProcesser.py` counts decoding steps per group (calls // groups), uses the group size as the row block and does not re-normalise the already
   penalised scores; `evaluate.py --num_beam_groups --diversity_penalty` (per-token `predict_seq_score` is not filled in this mode: group beam search stores
   group-local beam indices); `e7_dbs.sh` (tag `dbs_g<groups>_l<lambda>`). Checked on 24 rows: 10 catalogue titles per row, regular path unchanged.
-- Done (pilot, only the most extreme configuration, G=10 groups of ONE beam, which is almost greedy inside each group): HR@10 0.0846 / 0.0740
-  (lambda=1 / 2) vs 0.1024 for RLN-10; dHR@10 -0.0178 [-0.0240; -0.0118] / -0.0284 [-0.0352; -0.0218]; dNDCG@10 -0.0261 [-0.0303; -0.0221] / -0.0239 [-0.0281; -0.0197].
-  Hits vs RLN-10: lambda=1 gained 79 / lost 168; lambda=2 gained 80 / lost 222.
+- Runs: G in {2, 5, 10} groups x lambda (the two G=10 runs with lambda 1 and 2 are the pilots of 2026-10-09): `e7_dbs.sh` (tag `dbs_g<groups>_l<lambda>`), analysis `code/analyze_e7_e8.py`
+  (`reports/e7_games_ce_{accuracy,diversity}.csv`), figure `code/plot_e7_e8.py`. dHR@10 / dNDCG@10 vs RLN-10 (paired bootstrap 95% CI) and the diversity measures of E6 ("E6 diversity measures in detail"; `distinct` < 10 means
+  duplicate titles in the list):
 
-| config | HR@10 | bleu | prefix_entropy | first_tokens | distinct | cat_entropy | hist_repeat | coverage |
-|---|---|---|---|---|---|---|---|---|
-| RLN-10 (reference, no groups) | 0.102 | 0.166 | 2.068 | 6.235 | 10.000 | 0.772 | 0.103 | 0.334 |
-| 10 groups x 1 beam, lambda=1 | 0.085 | 0.088 | 2.201 | 8.221 | 9.577 | 0.950 | 0.086 | 0.285 |
-| 10 groups x 1 beam, lambda=2 | 0.074 | 0.055 | 2.287 | 9.644 | 9.938 | 1.069 | 0.063 | 0.282 |
+| config (groups x beams per group) | HR@10 | NDCG@10 | dHR@10 vs RLN-10 | dNDCG@10 vs RLN-10 | bleu | prefix_entropy | first_tokens | distinct | cat_entropy | hist_repeat | coverage |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| RLN-10 (reference, no groups) | 0.1024 | 0.0639 | | | 0.166 | 2.068 | 6.24 | 10.00 | 0.772 | 0.103 | 0.334 |
+| G=2 (2x5), lambda=0.5 | 0.0878 | 0.0422 | -0.0146 [-0.0190; -0.0104] | -0.0217 [-0.0249; -0.0184] | 0.186 | 1.885 | 5.22 | 9.26 | 0.844 | 0.097 | 0.330 |
+| G=2 (2x5), lambda=1.0 | 0.0886 | 0.0520 | -0.0138 [-0.0186; -0.0090] | -0.0119 [-0.0146; -0.0094] | 0.142 | 2.016 | 6.03 | 9.95 | 0.923 | 0.084 | 0.358 |
+| G=5 (5x2), lambda=0.5 | 0.0816 | 0.0375 | -0.0208 [-0.0268; -0.0154] | -0.0264 [-0.0303; -0.0225] | 0.147 | 1.964 | 5.59 | 9.14 | 0.872 | 0.095 | 0.314 |
+| G=5 (5x2), lambda=1.0 | 0.0772 | 0.0440 | -0.0252 [-0.0314; -0.0192] | -0.0199 [-0.0238; -0.0162] | 0.105 | 2.097 | 6.43 | 9.86 | 0.973 | 0.072 | 0.307 |
+| G=10 (10x1), lambda=0.5 | 0.0838 | 0.0324 | -0.0186 [-0.0240; -0.0134] | -0.0315 [-0.0357; -0.0276] | 0.160 | 1.948 | 6.11 | 8.28 | 0.813 | 0.112 | 0.270 |
+| G=10 (10x1), lambda=1.0 | 0.0846 | 0.0378 | -0.0178 [-0.0240; -0.0118] | -0.0261 [-0.0303; -0.0221] | 0.088 | 2.201 | 8.22 | 9.58 | 0.950 | 0.086 | 0.285 |
+| G=10 (10x1), lambda=2.0 | 0.0740 | 0.0400 | -0.0284 [-0.0352; -0.0218] | -0.0239 [-0.0281; -0.0197] | 0.055 | 2.286 | 9.64 | 9.94 | 1.069 | 0.063 | 0.282 |
 
-  Diversity definitions: see "E6 diversity measures in detail". Both runs raise every diversity measure strongly and cost a lot of accuracy, but this is one corner
-  of the DBS family, so it says little about the shape of the curve.
-- Planned (not run): G in {2, 5} x lambda in {0.5, 1} and G=10 with lambda 0.5 (`e7_dbs.sh`) to trace the accuracy-vs-diversity curve; analysis: dHR@10 / dNDCG@10 vs RLN-10 with
-  paired bootstrap CIs, diversity measures, and a plot of HR@10 against BLEU / distinct first tokens with the E6 points (RLN-10, RLN-50 top-10, D3 at four alphas, rerank-50) as references
-  (Figure 2 of E6 is the template; no plot is made from the two pilot points alone). Reading: if no DBS configuration gains accuracy, diversity per se is not what helps; if a mild
-  setting gains as much as D3 at similar diversity, diversity can substitute the assistant for the HR@10 gain.
-- Caveats: duplicates in the list (9.6 of 10 distinct titles at lambda=1 in the pilot) waste slots; the order across groups is by penalised score; one dataset, valid only.
+![HR@10 against list diversity: diverse beam search, D3 and rerank](DecodingMatters/reports/figures/e7_games_dbs_hr_vs_diversity.png)
 
-## E8. Assistant with length normalisation: the missing cell of the 2x2 (planned)
+Figure 5. HR@10 against two diversity measures for the seven diverse-beam-search configurations (purple; bars = paired-bootstrap 95% CI of the difference to RLN-10, drawn around RLN-10's HR@10 + difference), with the
+E6 curves for D3 (10 beams) and the rerank of 50 beams (alpha 0.9 ... 0.3) and the two RLN references. Games, valid, 5000 rows; the left x axis is reversed so that to the right is more diverse in both panels.
+
+- Result: **no configuration gains accuracy**: dHR@10 is -0.0138 ... -0.0284 and dNDCG@10 -0.0119 ... -0.0315, all CIs below 0. HR@5 falls much more than HR@10 (G=10, lambda=0.5: 0.0292 vs 0.0762) because the titles are
+  ordered across groups by the penalised score, so the LLM's best title is no longer ranked first.
+- Where the lists really become more diverse (G=2 lambda=1, G=5 lambda=1, G=10 lambda>=1: BLEU 0.142 / 0.105 / 0.088 / 0.055, category entropy 0.92 ... 1.07) accuracy falls by 0.014 ... 0.028. At the mild settings the measures do
+  not improve consistently (G=2 lambda=0.5: BLEU 0.186 and prefix entropy 1.885 are WORSE than RLN-10's 0.166 / 2.068, 5.2 first tokens vs 6.2, 0.74 duplicate titles per list) yet accuracy still falls by 0.0146: that loss is not the price of
+  diversity but of the group structure (each group searches with 5 beams instead of 10, duplicates waste slots, the penalised order). A pure beam-width control (G=2, lambda=0: two identical 5-beam groups) was not run, so how much of the loss at other
+  settings is width and how much is diversity is not separated.
+- Against the assistant (E6, Figure 5): D3 and the rerank raise HR@10 by +0.007 ... +0.014 without raising diversity (BLEU 0.157-0.166 / 0.128-0.139 vs 0.166; category entropy falls), diverse beam search raises diversity and lowers
+  HR@10 by 0.014 ... 0.028; no DBS point reaches even RLN-10. Diversity per se is not what helps accuracy, and forced diversity does not substitute for the assistant here.
+- Caveats: one dataset, valid only (no test run), RLN-decoded LLM without assistant; only the Hamming penalty of HF's group beam search (other diversity objectives, e.g. MMR over a wide pool, not tried); the cross-group order by penalised score
+  hurts HR@5/NDCG more than HR@10.
+
+## E8. Assistant with length normalisation: the missing cell of the 2x2 (stage 1 done on valid, 2026-10-13; stage 2 undecided)
 - Question: E5/E6 showed that removing length normalisation (RLN) alone changes the lists and the accuracy a lot (Games test: BLEU 0.250 -> 0.165), and E6 measured the assistant only on top of RLN. The
   paper's ablation has the cell "assistant without RLN" ("assistant only", Games 0.0659 vs baseline 0.0610, RLN only 0.0732, D3 0.0767). Here we run our own SASRec in that cell: does the assistant change
   accuracy and diversity when the default (length-normalised) decoding is kept, and is its effect independent of RLN (interaction)?
 - Mechanism: `--length_penalty 1.0` makes beam search rank a finished title by (cumulative mixed score)/(#tokens). SASRec itself has no length: its item probability is spread over the title tokens by the trie
   and the whole cumulative mixed sum is divided, so the assistant's part is diluted for long titles.
-- Stage 1 (queued; valid, the same 5000 rows as E6, 10 beams, CE-SASRec, temperature 1.0): length-normalised baseline without assistant (tag `ln`) and D3 with length normalisation at alpha 0.9 / 0.7 / 0.5 / 0.3
+- Stage 1 (run 2026-10-13; valid, the same 5000 rows as E6, 10 beams, CE-SASRec, temperature 1.0): length-normalised baseline without assistant (tag `ln`) and D3 with length normalisation at alpha 0.9 / 0.7 / 0.5 / 0.3
   (tags `d3ln_ce_a<alpha>_t1.0`), `e8_ln.sh`. Analysis: the 2x2 table of HR/NDCG@10 with paired bootstrap CIs (assistant effect under LN vs under RLN, RLN effect with and without assistant), diversity
   measures per cell. Stage 2 (decided after stage 1): LN with 50 beams and D3-LN with 50 beams at alpha=0.7, to ask whether search differs from rerank when length normalisation is on (needs the rerank
   to divide the mixed score by the title length). Test only after valid.
+
+Results of stage 1 (Games, valid, 5000 rows, CE-SASRec, 10 beams, one seed; paired bootstrap 95% CI). Code `code/analyze_e7_e8.py`, outputs `reports/e8_games_ce_{accuracy,effects,diversity}.csv`, figure `code/plot_e7_e8.py`.
+
+The 2x2 (HR@10 / NDCG@10; D3 rows are the E6 runs):
+
+| decoding | no assistant | assistant alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|---|
+| length normalisation (default) | 0.0882 / 0.0542 | 0.0880 / 0.0548 | 0.0902 / 0.0550 | 0.0936 / 0.0561 | 0.0948 / 0.0550 |
+| RLN (`--length_penalty 0.0`) | 0.1024 / 0.0639 | 0.1058 / 0.0659 | 0.1096 / 0.0678 | 0.1112 / 0.0682 | 0.1100 / 0.0647 |
+
+Effects on HR@10 (NDCG@10 in the last row of each block where useful):
+
+| effect | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|
+| RLN without assistant (RLN-10 - LN-10) | +0.0142 [+0.0102; +0.0186] (NDCG@10 +0.0097 [+0.0067; +0.0128]) | same | same | same |
+| assistant under length normalisation (D3-LN - LN-10) | -0.0002 [-0.0024; +0.0020] | +0.0020 [-0.0018; +0.0056] | +0.0054 [+0.0002; +0.0104] | +0.0066 [+0.0006; +0.0126] |
+| assistant under RLN (D3 - RLN-10) | +0.0034 [+0.0006; +0.0062] | +0.0072 [+0.0026; +0.0114] | +0.0088 [+0.0032; +0.0144] | +0.0076 [+0.0012; +0.0140] |
+| interaction (assistant effect under RLN minus under LN) | +0.0036 [+0.0010; +0.0060] | +0.0052 [+0.0016; +0.0090] | +0.0034 [-0.0012; +0.0076] | +0.0010 [-0.0038; +0.0054] |
+| RLN with assistant (D3 - D3-LN) | +0.0178 [+0.0134; +0.0222] | +0.0194 [+0.0150; +0.0238] | +0.0176 [+0.0132; +0.0222] | +0.0152 [+0.0110; +0.0192] |
+
+NDCG@10 of the assistant under length normalisation: +0.0006 / +0.0008 / +0.0019 / +0.0008 (all CIs include 0).
+
+![The assistant under length normalisation and under RLN](DecodingMatters/reports/figures/e8_games_ln_vs_rln.png)
+
+Figure 6. Left: effect of the assistant on HR@10 (assistant on minus off, same decoding) as a function of alpha under length normalisation and under RLN (bars = paired-bootstrap 95% CI). Right: list homogeneity (within-list BLEU)
+against alpha in both regimes, dashed = no assistant. Games, valid, 5000 rows, CE-SASRec.
+
+Diversity (same measures as E6): length-normalised lists are far more homogeneous than RLN lists, and the assistant does not change that. LN-10: BLEU 0.250, prefix entropy 1.720, first tokens 5.03, category entropy 0.741, history repeats 0.086,
+coverage 0.317; D3-LN (alpha 0.9 / 0.7 / 0.5 / 0.3): BLEU 0.254 / 0.259 / 0.256 / 0.247, prefix entropy 1.704 / 1.689 / 1.697 / 1.726, first tokens 5.02 / 5.05 / 5.13 / 5.32, category entropy 0.714 / 0.678 / 0.666 / 0.669, coverage
+0.304 / 0.288 / 0.283 / 0.279, history repeats 0.092 / 0.102 / 0.107 / 0.107. RLN-10 for comparison: 0.166 / 2.068 / 6.24 / 0.772 / 0.103 / 0.334.
+
+- Reading (valid): removing length normalisation is the large effect (+0.0142 HR@10 alone, +0.015 ... +0.019 with the assistant); the assistant is the smaller one. Under length normalisation it helps only at a large weight (alpha 0.5, 0.3:
+  +0.0054, +0.0066 with CIs just above 0; none in NDCG@10; nothing at alpha 0.9, 0.7), under RLN it helps at every alpha (+0.0034 ... +0.0088). The assistant's effect is larger under RLN at alpha 0.9 and 0.7 (interaction +0.0036, +0.0052, CIs above
+  0) and indistinguishable at 0.5 and 0.3; the two effects are roughly additive (D3 at alpha 0.5 vs the length-normalised baseline +0.0230 [+0.0168; +0.0292] = RLN +0.0142 + assistant +0.0088). The same ordering and rough additivity appear in
+  the paper's Games cells (baseline 0.0610, assistant only 0.0659, RLN only 0.0732, D3 0.0767; our SASRec is stronger and the paper's are test numbers, so the comparison is indicative only).
+- The assistant does not diversify under length normalisation either (BLEU 0.250 -> 0.247 ... 0.259, prefix entropy 1.72 -> 1.69 ... 1.73, category entropy and coverage fall, history repeats rise). The large diversity change comes from RLN
+  (BLEU 0.250 -> 0.166, prefix entropy 1.72 -> 2.07, first tokens 5.0 -> 6.2). So a diversity gain of D3 measured against the default decoding is attributable to RLN, not to the assistant (our SASRec on Games; the paper's diversity formulas are unknown).
+- Caveats: valid only, one dataset, one SASRec seed, 10 beams; the ranking-vs-search decomposition under length normalisation (stage 2: LN with 50 beams, D3-LN with 50 beams, rerank dividing by the title length) was not run, so whether the beam
+  search matters more when length normalisation prunes candidates is open; test not run.

@@ -1,6 +1,7 @@
 run,kept,lost,gained,gained & target in SASRec top-10,gained & target in the LLM 50-pool,gained & outside the 50-pool
 D3 a=0.9,408,20,23,14,22,1
 D3 a=0.7,378,50,65,40,58,7
+D3-50 a=0.7,372,56,108,72,108,0
 D3 a=0.5,350,78,97,65,84,13
 D3 a=0.3,314,114,116,85,89,27
 fuse10 a=0.9,428,0,0,0,0,0

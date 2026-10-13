@@ -9,6 +9,7 @@ neither,4408
 mean overlap of the two top-10 lists (titles),2.766
 share of the oracle gap closed by D3 a=0.9,0.018
 share of the oracle gap closed by D3 a=0.7,0.091
+share of the oracle gap closed by D3-50 a=0.7,0.317
 share of the oracle gap closed by D3 a=0.5,0.116
 share of the oracle gap closed by D3 a=0.3,0.012
 share of the oracle gap closed by fuse10 a=0.9,0.000
