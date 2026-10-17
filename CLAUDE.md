@@ -25,7 +25,10 @@ and commit messages are in English.
 - One folder per paper/experiment, with its own `CLAUDE.md` for project-specific facts.
 - Gitignored: `.venv/`, `data` (also as a symlink), `logs/`, `temp/`, `output_dir/`, `*.npy`, `*.pt`, per-config run dirs.
 - Keep raw per-row model outputs (needed for paired tests and diversity analyses); commit only small summaries.
-- `EXPERIMENTS.md`: narrative log (goal, setup, result, conclusion, source file per entry). Logging scheme agreed with the
+- `EXPERIMENTS.md`: log in blocks. S = reproduction of the paper and the authors' repository only (nothing the paper does not
+  have); C = checks of our pipeline; M, H, ... = our own questions. One entry = one question, written as Question / Why /
+  Comparison (one component) / Setup / Result / Conclusion / Caveats / Source; conclusions only about the entry's own question,
+  broader questions go to "Open questions" without a verdict. Logging scheme agreed with the
   user but not built yet: one JSON line per run in `results.jsonl` (git commit, config, input hashes, metrics) written by the
   evaluation scripts and a report script that builds the tables, so numbers are never copied by hand.
 

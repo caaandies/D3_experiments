@@ -10,6 +10,9 @@ copy) plus our changes (`git log`). Run everything from this directory; `README.
 - **SASRec** = the text-free assistant, trained by us (`sasrec/train_sasrec.py`).
 - **alpha** = `--guidance_scale` of `evaluate.py` = weight of the LLM in `S = alpha*S_LLM + (1-alpha)*S_TF` (Eq. 6 in the
   EMNLP PDF). alpha=1 switches the assistant off. The paper also calls the length penalty "alpha" (Eq. 3): different thing.
+- **Decoding fusion (DF)** = the assistant mixed into every beam-search step, as in D3 (`evaluate2.sh`, `--logits_file`).
+  **Late fusion (LF)** = the same mixed score applied to the finished titles of an LLM-only run, top 10 kept. Do not call LF
+  "rerank" in docs; the csv/code labels `fuse10`/`fuse50` (and "rerank" in old figure legends) mean LF-10/LF-50.
 
 ## Layout
 - `data` -> `../data` (symlink): raw Amazon-2018 files and `data/Amazon/{train,valid,test,info}`. The original
@@ -56,12 +59,14 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
 - Table 1 / ablation HR@10, Sports: BIGRec 0.1171, +Temp 0.1125, +D3 0.1215, RLN only 0.1192, assistant only 0.1200,
   SASRec 0.0866 (NDCG@10: 0.0975 / 0.0918 / 0.1013 / - / - / 0.0725). Games: 0.0610 baseline, 0.0732 RLN only,
   0.0659 assistant only, 0.0767 D3. (CDs: Table 1 gives D3 0.1090, the ablation table 0.1190.)
-- Homogeneity in the paper = similarity inside one user's top-10 (BLEU of titles, entropy of the first 5 tokens,
-  repetition of history), not catalog coverage.
+- Homogeneity in the paper (Sec. 4.2, Fig. 1/4): BLEU of the first 5 tokens inside one user's top-10, plus an "entropy" of
+  categories and similarity/category repetition against the history. The entropy is not defined; the Fig. 4 caption calls it
+  "the entropy of the overall recommendation categories" and the axes reach 6 (above ln 10 / log2 10), so it is probably over all
+  recommendations at once, not within a list. Fig. 2 ("+TFA" vs BIGRec) uses this entropy only and has no RLN or D3 bars.
 
 ## Code gotchas
 - The README results table of the released checkpoints is RLN decoding (`--length_penalty 0.0`, no assistant), **not**
-  what `evaluate.sh` runs (length-normalised): on CDs/Games that baseline is 3-7 SE below the README (EXPERIMENTS.md E5).
+  what `evaluate.sh` runs (length-normalised): on CDs/Games that baseline is 3-7 SE below the README (EXPERIMENTS.md S3).
   Compare an assistant with RLN only. Toys is the one row that matches neither (README NDCG/HR ratio looks off).
 - `evaluate2.sh` with `GUIDANCE_SCALE=1.0` ignores the assistant (`evaluate.py` returns early): it equals "RLN only".
 - `evaluate.py` loads the whole logits file with `np.load` in every shard: Books files are 14 GB each (x12 shards = 170 GB
@@ -72,9 +77,10 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   re-runs only the shards without a json (`eval_common.sh`). Measured on 5000 rows (24 shards on GPUs 0-3): plain 10 beams 9-10 min, D3 ~17 min
   (~1.9 s/row/shard vs ~1.5 plain), diverse beam search ~18 min, 50 beams ~45 min (plus the OOM episode: 11 of 24 shards died, re-run with RESUME);
   24 shards are only ~15% faster than 12, the GPUs are the limit.
-- E6 analysis: `code/analyze_e6.py` (reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`, `control_rerank.py`
-  (`--out_csv`), `diversity.py`, `check_identity.py` (pilot checks of the D3 score identity), `plot_e6.py` (figures in `reports/figures/` from the
-  committed csv; matplotlib 3.10.3 is in `.venv`). `e6_test.sh` = the test confirmation driver (RESUME retry loop; `e6_stage{1,2}.sh` take `SPLIT=test`). `e6_d3_b50.sh` = D3 with 50 beams (same retry pattern; ~1 h for 5000 rows on 12 shards, 3 per GPU). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (E7/E8 analysis and figures; the analysis takes ~10 min when the machine is busy). `queue_e7_e8.sh` = unattended queue (waits for the tmux session `d3b50test`, then `e7_dbs.sh` grid and `e8_ln.sh`, with RESUME retries). Never `pkill -f` a pattern that occurs in your own command line.
+- Analysis scripts keep the old experiment numbers in their names (`e6_*`, `e7_*`, `e8_*`; the old-to-new map is at the top of
+  EXPERIMENTS.md). `code/analyze_e6.py` (S4, M1-M3, H2; reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`,
+  `control_rerank.py` (`--out_csv`; its controls were dropped from the log), `diversity.py`, `check_identity.py` (C2), `plot_e6.py` (its
+  figures are no longer in the log and were deleted; rerunning it recreates them; matplotlib 3.10.3 is in `.venv`). `e6_test.sh` = the test confirmation driver (RESUME retry loop; `e6_stage{1,2}.sh` take `SPLIT=test`). `e6_d3_b50.sh` = D3 with 50 beams (same retry pattern; ~1 h for 5000 rows on 12 shards, 3 per GPU). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (H3 and S4/S5/H1 analysis and figures; the analysis takes ~10 min when the machine is busy). Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.
