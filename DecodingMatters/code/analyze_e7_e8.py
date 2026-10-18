@@ -1,7 +1,7 @@
 """Analysis of E7 (diverse beam search) and E8 (assistant with length normalisation) on one fixed row sample.
 
 Runs are found by file name in output_dir/<category>/final_result_<split>_n<rows>_<tag>.json:
-  rln (RLN-10), ln (length-normalised, no assistant), d3_<variant>_a<alpha>_t1.0 (RLN + assistant), d3ln_<variant>_a<alpha>_t1.0 (length-normalised + assistant),
+  rln (RLN-10), ln (length-normalised, no assistant; on the test sample tag base), d3_<variant>_a<alpha>_t1.0 (RLN + assistant), d3ln_<variant>_a<alpha>_t1.0 (length-normalised + assistant),
   dbs_g<groups>_l<lambda> (diverse beam search, RLN, no assistant).
 Writes reports/e8_<name>_{accuracy,effects,diversity}.csv and reports/e7_<name>_{accuracy,diversity}.csv (';' separates the CI ends).
 Usage (from DecodingMatters/): python code/analyze_e7_e8.py --category Video_Games --variant ce --name games_ce
@@ -34,6 +34,8 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
             runs[label] = lists_from_json(base + tag + '.json')
     add('RLN-10', 'rln')
     add('LN-10', 'ln')
+    if 'LN-10' not in runs:
+        add('LN-10', 'base')   # the test sample's LN-10 is the README check run of repro_baseline.sh (tag base, same decoding)
     for a in alphas:
         add(f'D3 a={a}', f'd3_{variant}_a{a}_t1.0')
         add(f'D3-LN a={a}', f'd3ln_{variant}_a{a}_t1.0')
@@ -64,9 +66,10 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
             eff.append(f'{a},{m},{fmt(rln - ln, idx)},{fmt(d3ln - ln, idx)},{fmt(d3 - rln, idx)},{fmt((d3 - rln) - (d3ln - ln), idx)},{fmt(d3 - d3ln, idx)}')
     open(f'{out_dir}/e8_{name}_effects.csv', 'w').write('\n'.join(eff) + '\n')
 
-    # ---- E7: diverse beam search ----
+    # ---- E7: diverse beam search (only where DBS runs exist) ----
     e7 = ['RLN-10'] + [k for k in runs if k.startswith('DBS')]
-    open(f'{out_dir}/e7_{name}_accuracy.csv', 'w').write('\n'.join(acc_rows(e7, 'RLN-10')) + '\n')
+    if len(e7) > 1:
+        open(f'{out_dir}/e7_{name}_accuracy.csv', 'w').write('\n'.join(acc_rows(e7, 'RLN-10')) + '\n')
 
     # ---- diversity of every run ----
     D = Diversity(category, data_dir=data_dir)
@@ -74,8 +77,9 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
     divdf = pd.DataFrame(div).T
     divdf.insert(0, 'HR@10', [H(k).mean() for k in divdf.index])
     divdf.loc[[k for k in divdf.index if k in e8]].to_csv(f'{out_dir}/e8_{name}_diversity.csv', float_format='%.4f')
-    divdf.loc[[k for k in divdf.index if k in e7]].to_csv(f'{out_dir}/e7_{name}_diversity.csv', float_format='%.4f')
-    for f in (f'e8_{name}_accuracy', f'e8_{name}_effects', f'e7_{name}_accuracy'):
+    if len(e7) > 1:
+        divdf.loc[[k for k in divdf.index if k in e7]].to_csv(f'{out_dir}/e7_{name}_diversity.csv', float_format='%.4f')
+    for f in [f'e8_{name}_accuracy', f'e8_{name}_effects'] + ([f'e7_{name}_accuracy'] if len(e7) > 1 else []):
         print(open(f'{out_dir}/{f}.csv').read())
     pd.set_option('display.width', 250)
     print(divdf.round(3).to_string())

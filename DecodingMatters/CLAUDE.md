@@ -81,7 +81,9 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   EXPERIMENTS.md). `code/analyze_e6.py` (S4, M1-M3, H2; reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`,
   `control_rerank.py` (`--out_csv`; its controls were dropped from the log), `diversity.py`, `check_identity.py` (C2), `plot_e6.py` (its
   figures are no longer in the log and were deleted; rerunning it recreates them; matplotlib 3.10.3 is in `.venv`). `e6_test.sh` = the test confirmation driver (RESUME retry loop; `e6_stage{1,2}.sh` take `SPLIT=test`). `e6_d3_b50.sh` = D3 with 50 beams (same retry pattern; ~1 h for 5000 rows on 12 shards, 3 per GPU). `s4_m2_queue.sh` = the
-  2026-10-17 queue (DF-LN-10 on test, S4 with BCE-SASRec on valid and test, RLN-B / DF-B at B = 20, 30 on valid; `STAGES` selects). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (H3 and S4/S5/H1 analysis and figures; the analysis takes ~10 min when the machine is busy). Never `pkill -f` a pattern that occurs in your own command line.
+  2026-10-17 queue (DF-LN-10 on test, S4 with BCE-SASRec on valid and test, RLN-B / DF-B at B = 20, 30 on valid; `STAGES` selects). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (H3 and S4/S5/H1 analysis and figures; the analysis takes ~10 min when the machine is busy;
+  `--variant bce`, `--split test` work, the test LN-10 is tag `base`). `code/analyze_width.py` + `code/plot_m2_width.py` (M2 beam width; needs
+  `late_fusion.py` npz for every pool). Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.

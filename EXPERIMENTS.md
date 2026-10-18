@@ -9,19 +9,19 @@ Broader questions are listed, without verdicts, under "Open questions" at the en
 Entry template: Question / Why / Comparison (each pair differs in exactly one component) / Setup / Result / Conclusion /
 Caveats and not done / Source. Compute facts (run times, memory) live in `DecodingMatters/CLAUDE.md`, not here.
 
-## Status (2026-10-17)
+## Status (2026-10-18)
 | Entry | Question | Data | Status |
 |---|---|---|---|
 | S1 | our data match the paper | six datasets | done |
 | S2 | the paper's SASRec (BCE) | six datasets, test | done |
 | S3 | released LLM checkpoints vs the README | five datasets, 5000 test rows; Sports full test | done; Toys unresolved |
-| S4 | the paper's ablation (Table 2): RLN and the assistant | Games, valid; test without DF-LN | valid done; test incomplete |
-| S5 | the paper's diversity claim for the assistant (Fig. 2) | Games, valid | valid only |
+| S4 | the paper's ablation (Table 2): RLN and the assistant | Games, valid + test; CE- and BCE-SASRec | done |
+| S5 | the paper's diversity claim for the assistant (Fig. 2) | Games, valid + test; CE- and BCE-SASRec | done |
 | C1 | memorisation / leak probe of the LLM | Sports (loss); five datasets (train rows) | done |
 | C2 | our D3 implementation | Games, 24-500 valid rows | done |
 | C3 | our assistant: CE-SASRec | six datasets, test | done |
 | M1 | late fusion of the LLM's own list | Games, valid + test | done |
-| M2 | decoding fusion vs late fusion at equal width | Games, valid + test | done; width 50 only at alpha 0.7 |
+| M2 | decoding fusion vs late fusion at equal width | Games, valid + test | done; widths 20-50 only at alpha 0.7, 20 and 30 only valid |
 | M3 | how complementary the LLM's and SASRec's top-10 lists are | Games, valid + test | done |
 | H1 | removing length normalisation and list diversity | Games, valid + test | done |
 | H2 | the assistant and list diversity under RLN | Games, valid + test | done |
@@ -141,41 +141,57 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
 - Source: `output_dir/<category>/final_result_test_n5000_{base,rln}.json`, `output_dir/Sports_and_Outdoors/final_result_test_base.json`;
   table: `python code/compare_readme.py --max_rows 5000 [--tag rln]`.
 
-## S4. The paper's ablation (Table 2) on Games: RLN and the assistant (valid 2026-10-09 and 2026-10-13; test 2026-10-09 and 2026-10-12)
+## S4. The paper's ablation (Table 2) on Games: RLN and the assistant (CE: valid 2026-10-09 and 2026-10-13, test 2026-10-09, 2026-10-12 and 2026-10-18; BCE: 2026-10-18)
 - Question: on Games, how much do the two components of D3, removing length normalisation (RLN) and the assistant, each add to
   HR@10? These are the four rows of the paper's Table 2.
 - Why: this is the paper's own decomposition of D3. We reproduce it before asking our own questions about either component.
 - Comparison: Baseline = LN-10, -TFA (RLN only) = RLN-10, -RLN (assistant only) = DF-LN-10, D3 = DF-10. Effects: RLN
   (RLN-10 - LN-10), the assistant under LN (DF-LN-10 - LN-10), the assistant under RLN (DF-10 - RLN-10), their interaction, and RLN
-  with the assistant (DF-10 - DF-LN-10).
-- Setup: Games, the valid sample; CE-SASRec; 10 beams; temperature 1.0; alpha in {0.9, 0.7, 0.5, 0.3}, not tuned (the paper gives
-  no value of alpha). Runs: `e6_stage1.sh` (RLN-10), `e6_stage2.sh` (DF-10), `e8_ln.sh` (LN-10, DF-LN-10); test: `repro_baseline.sh`
-  (LN-10), `e6_test.sh` (DF-10). Analysis: `code/analyze_e7_e8.py`, `code/analyze_e6.py`.
-- Result (valid, HR@10 / NDCG@10):
+  with the assistant (DF-10 - DF-LN-10). The four rows are run with two assistants: CE-SASRec (ours, C3) and BCE-SASRec (the
+  paper's loss, S2); the runs without an assistant are shared.
+- Setup: Games, the valid and the test sample; 10 beams; temperature 1.0; alpha in {0.9, 0.7, 0.5, 0.3}, not tuned (the paper gives
+  no value of alpha); on test the same grid, no alpha is selected. Runs: `e6_stage1.sh` (RLN-10), `e6_stage2.sh` (DF-10), `e8_ln.sh`
+  (LN-10, DF-LN-10); test: `repro_baseline.sh` (LN-10, tag `base`), `e6_test.sh` (DF-10); `s4_m2_queue.sh` (DF-LN-10 with CE on test;
+  DF-10 and DF-LN-10 with BCE on both splits). Analysis: `code/analyze_e7_e8.py` (all cells and effects).
+- Result (HR@10 / NDCG@10):
 
-| decoding | no assistant | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
-|---|---|---|---|---|---|
-| length normalisation (LN) | 0.0882 / 0.0542 | 0.0880 / 0.0548 | 0.0902 / 0.0550 | 0.0936 / 0.0561 | 0.0948 / 0.0550 |
-| RLN | 0.1024 / 0.0639 | 0.1058 / 0.0659 | 0.1096 / 0.0678 | 0.1112 / 0.0682 | 0.1100 / 0.0647 |
+| assistant | split | decoding | no assistant | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|---|---|---|
+| CE | valid | LN | 0.0882 / 0.0542 | 0.0880 / 0.0548 | 0.0902 / 0.0550 | 0.0936 / 0.0561 | 0.0948 / 0.0550 |
+| CE | valid | RLN | 0.1024 / 0.0639 | 0.1058 / 0.0659 | 0.1096 / 0.0678 | 0.1112 / 0.0682 | 0.1100 / 0.0647 |
+| CE | test | LN | 0.0732 / 0.0445 | 0.0722 / 0.0445 | 0.0738 / 0.0450 | 0.0734 / 0.0439 | 0.0722 / 0.0419 |
+| CE | test | RLN | 0.0856 / 0.0532 | 0.0862 / 0.0536 | 0.0886 / 0.0542 | 0.0894 / 0.0534 | 0.0860 / 0.0500 |
+| BCE | valid | LN | 0.0882 / 0.0542 | 0.0862 / 0.0527 | 0.0810 / 0.0499 | 0.0764 / 0.0452 | 0.0662 / 0.0382 |
+| BCE | valid | RLN | 0.1024 / 0.0639 | 0.1028 / 0.0640 | 0.0998 / 0.0609 | 0.0912 / 0.0552 | 0.0822 / 0.0493 |
+| BCE | test | LN | 0.0732 / 0.0445 | 0.0716 / 0.0437 | 0.0674 / 0.0405 | 0.0628 / 0.0360 | 0.0482 / 0.0282 |
+| BCE | test | RLN | 0.0856 / 0.0532 | 0.0840 / 0.0528 | 0.0828 / 0.0514 | 0.0766 / 0.0468 | 0.0626 / 0.0382 |
 
   Paper, Games (HR@10; Qwen1.5-1.8B, BCE-SASRec, presumably the full test): Baseline 0.0610, -RLN 0.0659, -TFA 0.0732, D3 0.0767.
 
-  Effects on HR@10 (valid):
+  Effects on HR@10:
 
-| effect | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
-|---|---|---|---|---|
-| RLN without the assistant (RLN-10 - LN-10) | +0.0142 [+0.0102; +0.0186] | same | same | same |
-| assistant under LN (DF-LN-10 - LN-10) | -0.0002 [-0.0024; +0.0020] | +0.0020 [-0.0018; +0.0056] | +0.0054 [+0.0002; +0.0104] | +0.0066 [+0.0006; +0.0126] |
-| assistant under RLN (DF-10 - RLN-10) | +0.0034 [+0.0006; +0.0062] | +0.0072 [+0.0026; +0.0114] | +0.0088 [+0.0032; +0.0144] | +0.0076 [+0.0012; +0.0140] |
-| interaction (under RLN minus under LN) | +0.0036 [+0.0010; +0.0060] | +0.0052 [+0.0016; +0.0090] | +0.0034 [-0.0012; +0.0076] | +0.0010 [-0.0038; +0.0054] |
-| RLN with the assistant (DF-10 - DF-LN-10) | +0.0178 [+0.0134; +0.0222] | +0.0194 [+0.0150; +0.0238] | +0.0176 [+0.0132; +0.0222] | +0.0152 [+0.0110; +0.0192] |
+| effect | assistant, split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
+|---|---|---|---|---|---|
+| RLN without the assistant (RLN-10 - LN-10) | both, valid | +0.0142 [+0.0102; +0.0186] | same | same | same |
+| | both, test | +0.0124 [+0.0086; +0.0162] | same | same | same |
+| assistant under LN (DF-LN-10 - LN-10) | CE, valid | -0.0002 [-0.0024; +0.0020] | +0.0020 [-0.0018; +0.0056] | +0.0054 [+0.0002; +0.0104] | +0.0066 [+0.0006; +0.0126] |
+| | CE, test | -0.0010 [-0.0034; +0.0014] | +0.0006 [-0.0034; +0.0046] | +0.0002 [-0.0044; +0.0050] | -0.0010 [-0.0066; +0.0044] |
+| | BCE, valid | -0.0020 [-0.0046; +0.0006] | -0.0072 [-0.0114; -0.0030] | -0.0118 [-0.0172; -0.0064] | -0.0220 [-0.0284; -0.0160] |
+| | BCE, test | -0.0016 [-0.0042; +0.0010] | -0.0058 [-0.0094; -0.0020] | -0.0104 [-0.0152; -0.0056] | -0.0250 [-0.0312; -0.0190] |
+| assistant under RLN (DF-10 - RLN-10) | CE, valid | +0.0034 [+0.0006; +0.0062] | +0.0072 [+0.0026; +0.0114] | +0.0088 [+0.0032; +0.0144] | +0.0076 [+0.0012; +0.0140] |
+| | CE, test | +0.0006 [-0.0018; +0.0032] | +0.0030 [-0.0012; +0.0072] | +0.0038 [-0.0014; +0.0090] | +0.0004 [-0.0058; +0.0064] |
+| | BCE, valid | +0.0004 [-0.0026; +0.0032] | -0.0026 [-0.0072; +0.0018] | -0.0112 [-0.0174; -0.0054] | -0.0202 [-0.0272; -0.0134] |
+| | BCE, test | -0.0016 [-0.0042; +0.0012] | -0.0028 [-0.0068; +0.0014] | -0.0090 [-0.0140; -0.0042] | -0.0230 [-0.0292; -0.0168] |
+| interaction (under RLN minus under LN) | CE, valid | +0.0036 [+0.0010; +0.0060] | +0.0052 [+0.0016; +0.0090] | +0.0034 [-0.0012; +0.0076] | +0.0010 [-0.0038; +0.0054] |
+| | CE, test | +0.0016 [-0.0012; +0.0046] | +0.0024 [-0.0012; +0.0062] | +0.0036 [-0.0008; +0.0078] | +0.0014 [-0.0030; +0.0058] |
+| RLN with the assistant (DF-10 - DF-LN-10) | CE, valid | +0.0178 [+0.0134; +0.0222] | +0.0194 [+0.0150; +0.0238] | +0.0176 [+0.0132; +0.0222] | +0.0152 [+0.0110; +0.0192] |
+| | CE, test | +0.0140 [+0.0100; +0.0184] | +0.0148 [+0.0106; +0.0190] | +0.0160 [+0.0116; +0.0204] | +0.0138 [+0.0098; +0.0176] |
+| | BCE, valid | +0.0166 [+0.0126; +0.0210] | +0.0188 [+0.0142; +0.0240] | +0.0148 [+0.0104; +0.0192] | +0.0160 [+0.0116; +0.0202] |
+| | BCE, test | +0.0124 [+0.0084; +0.0166] | +0.0154 [+0.0116; +0.0194] | +0.0138 [+0.0098; +0.0178] | +0.0144 [+0.0110; +0.0182] |
 
-  dNDCG@10 of the assistant under LN: +0.0006 / +0.0008 / +0.0019 / +0.0008 (all CIs include 0); under RLN: +0.0020 / +0.0039 /
-  +0.0043 / +0.0008.
-
-  Test (the test sample; DF-LN-10 not run): LN-10 0.0732 / 0.0445; RLN-10 0.0856 / 0.0532; DF-10 0.0862 / 0.0536, 0.0886 / 0.0542,
-  0.0894 / 0.0534, 0.0860 / 0.0500 (alpha 0.9 / 0.7 / 0.5 / 0.3). RLN without the assistant +0.0124 (paired SE 0.0021, S3); the
-  assistant under RLN +0.0006 [-0.0018; +0.0032], +0.0030 [-0.0012; +0.0072], +0.0038 [-0.0014; +0.0090], +0.0004 [-0.0058; +0.0064].
+  dNDCG@10 of the CE assistant, valid: under LN +0.0006 / +0.0008 / +0.0019 / +0.0008 (all CIs include 0); under RLN +0.0020 / +0.0039 /
+  +0.0043 / +0.0008. On test all eight CE assistant effects on NDCG@10 include 0 (the closest to excluding it: -0.0032 [-0.0064; +0.0000],
+  RLN, alpha 0.3). The BCE interaction and all NDCG@10 effects are in the csv.
 
 ![The assistant under length normalisation and under RLN](DecodingMatters/reports/figures/e8_games_ln_vs_rln.png)
 
@@ -183,42 +199,62 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 (DF-10 - RLN-10); bars = paired-bootstrap 95% CI. Right: within-list BLEU against alpha in both regimes, dashed = no assistant
 (used in S5, H1, H2). Games, valid, 5000 rows, CE-SASRec. In the legend "D3" = DF-10 and "D3-LN" = DF-LN-10.
 
-- Conclusion (valid): RLN is the larger component (+0.0142 alone). The assistant helps at every alpha under RLN and only at
-  alpha 0.5 and 0.3 under LN (CIs just above 0; nothing in NDCG@10). At alpha 0.7, 0.5 and 0.3 the four rows have the same order
-  as in the paper's Games row (Baseline < -RLN < -TFA < D3). On test the assistant's effect under RLN is not significant at
-  any alpha.
-- Caveats: not a faithful reproduction. We use CE-SASRec (the paper: BCE, S2), the Qwen2-0.5B checkpoint (the paper:
-  Qwen1.5-1.8B), a valid sample (the paper's numbers are presumably test), an alpha grid instead of a tuned alpha, and one
-  SASRec seed. The faithful version (BCE-SASRec, test) was not run.
-- Source: `DecodingMatters/reports/e8_games_ce_{accuracy,effects}.csv`, `e6_games_ce_accuracy.csv`,
-  `e6_games_test_ce_{accuracy,decomposition}.csv` (column "total" = DF-10 - RLN-10); runs
-  `output_dir/Video_Games/final_result_{valid,test}_n5000_{ln,base,rln,d3_ce_a<alpha>_t1.0,d3ln_ce_a<alpha>_t1.0}.json`.
+- Conclusion, CE-SASRec: RLN is the larger component on both splits (+0.0142 valid, +0.0124 test). On valid the assistant helps at
+  every alpha under RLN and at alpha 0.5 and 0.3 under LN, and at alpha 0.7, 0.5 and 0.3 the four rows have the paper's order
+  (Baseline < -RLN < -TFA < D3). On test none of the eight assistant effects on HR@10 has a CI excluding 0; under LN they are
+  -0.0010 to +0.0006.
+- Conclusion, BCE-SASRec (the paper's assistant): the assistant does not raise HR@10 at any alpha in either regime on either split.
+  It lowers HR@10 at alpha <= 0.7 under LN and at alpha <= 0.5 under RLN (CIs below 0), down to -0.0250 (test, LN, alpha 0.3).
+  -RLN is below Baseline at every alpha, so the paper's order of the four rows is not reproduced with BCE. RLN with the assistant
+  stays positive (+0.0124 to +0.0188).
+- Caveats: not a faithful reproduction: the Qwen2-0.5B checkpoint (the paper: Qwen1.5-1.8B), 5000-row samples, an alpha grid
+  instead of a tuned alpha (alpha between 0.9 and 1 not run), one SASRec seed. `evaluate.py` turns the SASRec scores into
+  probabilities with a softmax (T = 1). For the selected Games BCE-SASRec the valid NLL of that softmax is 9.36 nats, above the
+  uniform ln 11,037 = 9.31 (CE-SASRec: 8.51), so the BCE scores are not calibrated for this softmax (as on Sports, S2). Whether
+  the paper normalises the BCE scores in another way was not checked.
+- Source: `DecodingMatters/reports/e8_games_{ce,test_ce,bce,test_bce}_{accuracy,effects}.csv`, `e6_games_ce_accuracy.csv`;
+  NLL: `sasrec/runs/Video_Games_{bce,ce}_grid.json` (field `valid.NLL` of the selected config); runs
+  `output_dir/Video_Games/final_result_{valid,test}_n5000_{ln,base,rln,d3_<ce|bce>_a<alpha>_t1.0,d3ln_<ce|bce>_a<alpha>_t1.0}.json`.
 
-## S5. The paper's diversity claim for the assistant (Fig. 2) on Games (2026-10-13)
+## S5. The paper's diversity claim for the assistant (Fig. 2) on Games (CE valid 2026-10-13; CE test and BCE 2026-10-18)
 - Question: does adding the assistant to BIGRec's default decoding make the top-10 lists less homogeneous, as the paper's
   Fig. 2 ("+TFA") reports?
 - Why: the paper introduces the assistant to counter the homogeneity issue.
 - Comparison: BIGRec = LN-10 vs "+TFA" = DF-LN-10. We read "+TFA" as the assistant on the default decoding; the paper does not
   say whether RLN is on in Fig. 2.
-- Setup: as S4 (valid sample, CE-SASRec, 10 beams).
-- Result (valid):
+- Setup: the runs of S4 (valid and test samples, 10 beams), with CE-SASRec and with BCE-SASRec.
+- Result:
 
-| run | HR@10 | bleu | prefix_entropy | cat_entropy | hist_repeat | coverage |
-|---|---|---|---|---|---|---|
-| LN-10 | 0.0882 | 0.250 | 1.720 | 0.741 | 0.086 | 0.317 |
-| DF-LN-10 a=0.9 | 0.0880 | 0.254 | 1.704 | 0.714 | 0.092 | 0.304 |
-| DF-LN-10 a=0.7 | 0.0902 | 0.259 | 1.689 | 0.678 | 0.102 | 0.288 |
-| DF-LN-10 a=0.5 | 0.0936 | 0.256 | 1.697 | 0.666 | 0.107 | 0.283 |
-| DF-LN-10 a=0.3 | 0.0948 | 0.247 | 1.726 | 0.669 | 0.107 | 0.279 |
+| run | split | HR@10 | bleu | prefix_entropy | cat_entropy | hist_repeat | coverage |
+|---|---|---|---|---|---|---|---|
+| LN-10 | valid | 0.0882 | 0.250 | 1.720 | 0.741 | 0.086 | 0.317 |
+| DF-LN-10 CE a=0.9 | valid | 0.0880 | 0.254 | 1.704 | 0.714 | 0.092 | 0.304 |
+| DF-LN-10 CE a=0.7 | valid | 0.0902 | 0.259 | 1.689 | 0.678 | 0.102 | 0.288 |
+| DF-LN-10 CE a=0.5 | valid | 0.0936 | 0.256 | 1.697 | 0.666 | 0.107 | 0.283 |
+| DF-LN-10 CE a=0.3 | valid | 0.0948 | 0.247 | 1.726 | 0.669 | 0.107 | 0.279 |
+| DF-LN-10 BCE a=0.9 | valid | 0.0862 | 0.256 | 1.693 | 0.715 | 0.087 | 0.295 |
+| DF-LN-10 BCE a=0.7 | valid | 0.0810 | 0.267 | 1.636 | 0.679 | 0.086 | 0.260 |
+| DF-LN-10 BCE a=0.5 | valid | 0.0764 | 0.274 | 1.596 | 0.669 | 0.081 | 0.232 |
+| DF-LN-10 BCE a=0.3 | valid | 0.0662 | 0.279 | 1.571 | 0.673 | 0.074 | 0.208 |
+| LN-10 | test | 0.0732 | 0.250 | 1.720 | 0.760 | 0.079 | 0.330 |
+| DF-LN-10 CE a=0.9 | test | 0.0722 | 0.256 | 1.701 | 0.732 | 0.086 | 0.317 |
+| DF-LN-10 CE a=0.7 | test | 0.0738 | 0.264 | 1.677 | 0.692 | 0.092 | 0.297 |
+| DF-LN-10 CE a=0.5 | test | 0.0734 | 0.264 | 1.673 | 0.681 | 0.097 | 0.288 |
+| DF-LN-10 CE a=0.3 | test | 0.0722 | 0.253 | 1.710 | 0.688 | 0.099 | 0.288 |
+| DF-LN-10 BCE a=0.9 | test | 0.0716 | 0.258 | 1.688 | 0.735 | 0.081 | 0.307 |
+| DF-LN-10 BCE a=0.7 | test | 0.0674 | 0.270 | 1.629 | 0.696 | 0.079 | 0.270 |
+| DF-LN-10 BCE a=0.5 | test | 0.0628 | 0.278 | 1.586 | 0.690 | 0.075 | 0.235 |
+| DF-LN-10 BCE a=0.3 | test | 0.0482 | 0.282 | 1.563 | 0.705 | 0.069 | 0.212 |
 
-- Conclusion: with our measures the assistant does not make the length-normalised lists less homogeneous. BLEU stays at
-  0.247-0.259 against 0.250, prefix entropy at 1.689-1.726 against 1.720; category entropy and coverage fall and history
-  repeats rise.
+- Conclusion: with our measures neither assistant makes the length-normalised lists less homogeneous, on either split. With
+  CE-SASRec BLEU stays at 0.247-0.264 against 0.250 and prefix entropy at 1.673-1.726 against 1.720; category entropy and coverage
+  fall and history repeats rise. With BCE-SASRec the lists become more homogeneous as alpha falls (BLEU up to 0.279 valid and
+  0.282 test, prefix entropy down to 1.571 and 1.563), coverage falls (to 0.208 and 0.212) and history repeats fall at alpha <= 0.5.
 - Caveats: the measures differ from the paper's. Its Fig. 2 shows one measure, "entropy". The caption of its Fig. 4 calls it
   "the entropy of the overall recommendation categories", and the axis reaches 6, above the maximum of a within-list entropy of
   10 items (ln 10 = 2.30 nats, 3.32 bits). So it is probably computed over all recommendations at once; our measures are
-  within-list, except coverage. Valid only: DF-LN-10 was not run on test.
-- Source: `DecodingMatters/reports/e8_games_ce_diversity.csv`; analysis `code/analyze_e7_e8.py`.
+  within-list, except coverage. No CIs for the diversity measures. BCE: see the calibration caveat in S4.
+- Source: `DecodingMatters/reports/e8_games_{ce,test_ce,bce,test_bce}_diversity.csv`; analysis `code/analyze_e7_e8.py`.
 
 ## Not reproduced from the paper
 - "+Temp" (temperature scaling of BIGRec's decoding): Table 1 and Fig. 2.
@@ -288,7 +324,7 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 
 Common setup for M1-M3: Games, the valid and test samples (5000 rows each), CE-SASRec, RLN, alpha in {0.9, 0.7, 0.5, 0.3}, one
 seed. The arms form a grid of width {10, 50} x method {LLM order, late fusion, decoding fusion}; each comparison below changes one
-of the two. Analysis: `code/analyze_e6.py`, `code/late_fusion.py`.
+of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze_e6.py`, `code/late_fusion.py`, `code/analyze_width.py`.
 
 ## M1. Late fusion of the LLM's own list (valid 2026-10-09, test 2026-10-12)
 - Question: how much does late fusion change HR@10 and NDCG@10 without touching the search? Late fusion sorts the LLM's own
@@ -320,14 +356,16 @@ of the two. Analysis: `code/analyze_e6.py`, `code/late_fusion.py`.
 - Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition}.csv` (labels `fuse10`, `fuse50`),
   `fusion_games{,_test}_ce_pool{10,50}.{csv,npz}` (fine alpha grid).
 
-## M2. Decoding fusion vs late fusion at equal width (valid 2026-10-09 and 2026-10-12; test 2026-10-12 and 2026-10-13)
+## M2. Decoding fusion vs late fusion at equal width (valid 2026-10-09, 2026-10-12 and 2026-10-18; test 2026-10-12 and 2026-10-13)
 - Question: with the same number of beams, does mixing SASRec into the beam search (DF) give a better top-10 than late fusion of
-  the LLM's own beams (LF)?
+  the LLM's own beams (LF)? How does the difference depend on the width?
 - Why: by C2 both rank finished titles by the same F, so the only difference is which titles the search keeps. This is the part
   of D3 that is specific to decoding.
-- Comparison: DF-10 - LF-10 (four alphas); DF-50 - LF-50 (alpha 0.7). Context: the width effect within DF, DF-50 - DF-10 (alpha 0.7).
+- Comparison: DF-10 - LF-10 (four alphas); DF-50 - LF-50 (alpha 0.7); DF-B - LF-B for B in {10, 20, 30, 50} (alpha 0.7, valid).
+  Context: the width effect within DF, DF-50 - DF-10 (alpha 0.7).
 - Setup: DF-10 from `e6_stage2.sh` / `e6_test.sh`; DF-50 from `e6_d3_b50.sh` (tag `d3_ce_a0.7_b50_t1.0`, its first 10 of 50 by F).
-  Alpha 0.7 was chosen for width 50 because the LF-50 maximum is there on both splits.
+  Alpha 0.7 was chosen for width 50 because the LF-50 maximum is there on both splits. Widths 20 and 30: `s4_m2_queue.sh` (tags
+  `rln_b<B>` and `d3_ce_a0.7_b<B>_t1.0`); LF-B from `code/late_fusion.py` on `rln_b<B>`; DF-B = the first 10 of its B by F.
 - Result:
 
 | comparison | split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -347,12 +385,31 @@ of the two. Analysis: `code/analyze_e6.py`, `code/late_fusion.py`.
   77 of 82, 106 of 121, 121 of 154 (valid; alpha 0.9 / 0.7 / 0.5 / 0.3) and 22 of 23, 58 of 65, 84 of 97, 89 of 116 (test); DF-50:
   119 of 121 (valid), 108 of 108 (test). 98.5% (valid) and 98.1% (test) of the titles in DF-50's top 10 are among the LLM's 50 beams
   (DF-10: 96.4%, valid).
+
+  Beam width (valid, alpha 0.7; HR@10 / NDCG@10; last column: share of DF-B's top-10 titles that are among the LLM's own B beams):
+
+| B | DF-B | LF-B | RLN-B top-10 | DF-B - LF-B, dHR@10 | DF-B - LF-B, dNDCG@10 | DF titles in the LLM's B beams |
+|---|---|---|---|---|---|---|
+| 10 | 0.1096 / 0.0678 | 0.1024 / 0.0653 | 0.1024 / 0.0639 | +0.0072 [+0.0026; +0.0114] | +0.0025 [+0.0007; +0.0042] | 71.6% |
+| 20 | 0.1160 / 0.0697 | 0.1148 / 0.0692 | 0.1058 / 0.0652 | +0.0012 [-0.0014; +0.0036] | +0.0005 [-0.0004; +0.0014] | 90.2% |
+| 30 | 0.1158 / 0.0698 | 0.1156 / 0.0695 | 0.1056 / 0.0651 | +0.0002 [-0.0018; +0.0022] | +0.0003 [-0.0004; +0.0010] | 95.4% |
+| 50 | 0.1168 / 0.0702 | 0.1166 / 0.0701 | 0.1054 / 0.0650 | +0.0002 [-0.0004; +0.0010] | +0.0001 [-0.0002; +0.0004] | 98.5% |
+
+![Decoding fusion vs late fusion against the beam width](DecodingMatters/reports/figures/m2_games_width.png)
+
+Figure 2. Left: HR@10 of DF-B, LF-B and the LLM alone (RLN-B, first 10) against the beam width B. Right: DF-B - LF-B in HR@10 on
+the same rows; bars = paired-bootstrap 95% CI. Games, valid, 5000 rows, CE-SASRec, alpha 0.7, RLN.
+
 - Conclusion: at width 10, DF beats LF in HR@10 on valid at every alpha (CIs above 0); on test the direction is the same but every
   CI includes 0. At width 50 (alpha 0.7) DF and LF give the same top-10 quality on both splits (differences +0.0002 and -0.0006).
-  The titles DF adds at width 10 are mostly titles the LLM itself has within its 50 beams.
-- Caveats: width 50 only at alpha 0.7; widths between 10 and 50 not run. LF-50 needs a 50-beam LLM run, DF-10 does not.
+  The titles DF adds at width 10 are mostly titles the LLM itself has within its 50 beams. On valid at alpha 0.7 the difference
+  falls from +0.0072 at width 10 to +0.0012 at width 20 and +0.0002 at widths 30 and 50; from width 20 on its CI includes 0. Over
+  the same widths the share of DF's top-10 titles that the LLM alone also finds with the same width rises from 71.6% to 98.5%.
+- Caveats: width 50 only at alpha 0.7; widths 20 and 30 only at alpha 0.7 and on valid; widths above 50 not run. LF-50 needs a
+  50-beam LLM run, DF-10 does not.
 - Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition,hits}.csv` (decomposition columns
-  "search vs fuse10 (D3-fuse10)" and "equal width: D3-50 top10 - fuse50").
+  "search vs fuse10 (D3-fuse10)" and "equal width: D3-50 top10 - fuse50"); width: `m2_games_ce_width.csv`,
+  `fusion_games_ce_pool{20,30}.{csv,npz}`; figure `code/plot_m2_width.py`.
 
 ## M3. How complementary are the LLM's and SASRec's top-10 lists? (valid 2026-10-09, test 2026-10-12)
 - Question: on how many rows does only one of the two models hit, and how much do their top-10 lists overlap?
@@ -482,7 +539,7 @@ of the two. Analysis: `code/analyze_e6.py`, `code/late_fusion.py`.
 
 ![HR@10 against list diversity: diverse beam search, decoding fusion and late fusion](DecodingMatters/reports/figures/e7_games_dbs_hr_vs_diversity.png)
 
-Figure 2. HR@10 against within-list BLEU (left, x axis reversed so that more diverse is to the right) and category entropy (right) for
+Figure 3. HR@10 against within-list BLEU (left, x axis reversed so that more diverse is to the right) and category entropy (right) for
 the seven DBS configurations (purple; bars = paired-bootstrap 95% CI of the difference to RLN-10, drawn around RLN-10's HR@10), with
 DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference points. Games, valid, 5000 rows. In the legend "D3 (10 beams)"
 = DF-10 and "rerank of the 50 LLM beams" = LF-50.
@@ -507,9 +564,9 @@ DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference poin
 # Open questions (no conclusions yet)
 - SASRec alone as a paired arm against LF and DF: does the combination beat the better of the two models? (CPU only; M3 shows both
   models have the same HR@10 on Games.)
-- DF-LN-10 on test: completes S4 and S5 (4 runs).
-- S4 with BCE-SASRec, the paper's assistant.
-- DF - LF as a function of the beam width between 10 and 50, and the exact top-10 of F over the whole catalogue (M2).
+- With BCE-SASRec the assistant lowers HR@10 (S4): how does the paper turn BCE scores into the assistant's probabilities, and does
+  alpha between 0.9 and 1 change this?
+- DF - LF at widths 20 and 30 on test and at other alphas; the exact top-10 of F over the whole catalogue (M2).
 - Beam-width control for DBS (H3); MMR (H4).
 - Other datasets; several SASRec seeds.
 - The items of "Not reproduced from the paper" (S).
