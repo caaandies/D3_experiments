@@ -1,6 +1,6 @@
 """Figures of E7 (diverse beam search) and E8 (assistant with length normalisation), Games, valid, 5000 rows, from the committed csv in reports/:
 python code/plot_e7_e8.py (run from DecodingMatters/).
-  e7_games_dbs_hr_vs_diversity.png   HR@10 against two diversity measures: diverse beam search configurations with the E6 curves (D3, rerank of 50 beams) as references
+  e7_games_dbs_hr_vs_diversity.png   HR@10 against two diversity measures: diverse beam search configurations with DF-10 and LF-50 (alpha curves) as references
   e8_games_ln_vs_rln.png             (left) assistant effect on HR@10 against alpha under length normalisation and under RLN; (right) list homogeneity (BLEU) against alpha in both regimes
 """
 import os
@@ -29,12 +29,12 @@ def fig_e7():
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.4))
     for ax, col, xlab, invert in ((axes[0], 'bleu', 'within-list BLEU of the first 5 tokens (higher = more homogeneous)', True),
                                   (axes[1], 'cat_entropy', 'entropy of the item categories in the list (higher = more diverse)', False)):
-        for prefix, color, label in (('D3', C['D3'], 'D3 (10 beams, alpha 0.9 ... 0.3)'), ('fuse50', C['fuse50'], 'rerank of the 50 LLM beams (alpha 0.9 ... 0.3)')):
+        for prefix, color, label in (('D3', C['D3'], 'DF-10 (alpha 0.9 ... 0.3)'), ('fuse50', C['fuse50'], 'LF-50 (alpha 0.9 ... 0.3)')):
             runs = [f'{prefix} a={a}' for a in ALPHAS]
             ax.plot(d6.loc[runs, col], d6.loc[runs, 'HR@10'], '-o', color=color, label=label, ms=4, lw=1.1, alpha=0.8)
         for run, marker in (('RLN-10', 's'), ('RLN-50 top10', 'D')):
             ax.plot(d6.loc[run, col], d6.loc[run, 'HR@10'], marker, color=C['rln'], ms=6, ls='', label=run)
-        dbs = [k for k in d7.index if k.startswith('DBS')]
+        dbs = [k for k in d7.index if k.startswith('DBS') and 'control' not in k]
         for k in dbs:
             lo, hi = parse_ci(acc.loc[k, 'dHR@10 vs RLN-10 [95% CI]'])[1:]
             y = d7.loc[k, 'HR@10']
@@ -49,7 +49,7 @@ def fig_e7():
             ax.invert_xaxis()
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, fontsize=8, loc='lower center', ncol=3)
-    fig.suptitle('Games, valid, 5000 rows: diverse beam search (RLN, no assistant; G = groups, l = lambda; bars = paired-bootstrap 95% CI) against D3 and rerank;\nto the right = more diverse', fontsize=8)
+    fig.suptitle('Games, valid, 5000 rows: diverse beam search (RLN, no assistant; G = groups, l = lambda; bars = paired-bootstrap 95% CI) against DF-10 and LF-50;\nto the right = more diverse', fontsize=8)
     fig.tight_layout(rect=(0, 0.09, 1, 0.93))
     fig.savefig(f'{OUT}/e7_games_dbs_hr_vs_diversity.png', dpi=130)
 
@@ -61,8 +61,8 @@ def fig_e8():
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
     ax = axes[0]
     ax.axhline(0, color=C['rln'], lw=0.8)
-    for col, color, label, dx in (('assistant effect under LN (D3-LN - LN-10)', C['ln'], 'length-normalised decoding (D3-LN minus LN-10)', -0.012),
-                                  ('assistant effect under RLN (D3 - RLN-10)', C['D3'], 'RLN decoding (D3 minus RLN-10)', 0.012)):
+    for col, color, label, dx in (('assistant effect under LN (D3-LN - LN-10)', C['ln'], 'length-normalised decoding (DF-LN-10 minus LN-10)', -0.012),
+                                  ('assistant effect under RLN (D3 - RLN-10)', C['D3'], 'RLN decoding (DF-10 minus RLN-10)', 0.012)):
         v = [parse_ci(eff.loc[a, col]) for a in ALPHAS]
         y = [x[0] for x in v]
         ax.errorbar([a + dx for a in ALPHAS], y, yerr=[[x[0] - x[1] for x in v], [x[2] - x[0] for x in v]], color=color, marker='o', ms=5, lw=1.4, capsize=3, label=label)

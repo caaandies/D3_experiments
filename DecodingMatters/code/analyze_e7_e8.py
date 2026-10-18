@@ -2,7 +2,7 @@
 
 Runs are found by file name in output_dir/<category>/final_result_<split>_n<rows>_<tag>.json:
   rln (RLN-10), ln (length-normalised, no assistant; on the test sample tag base), d3_<variant>_a<alpha>_t1.0 (RLN + assistant), d3ln_<variant>_a<alpha>_t1.0 (length-normalised + assistant),
-  dbs_g<groups>_l<lambda> (diverse beam search, RLN, no assistant).
+  dbs_g<groups>_l<lambda> (diverse beam search, RLN, no assistant), dbs_g<groups>_l0.0001 (the near-zero-lambda control of G groups).
 Writes reports/e8_<name>_{accuracy,effects,diversity}.csv and reports/e7_<name>_{accuracy,diversity}.csv (';' separates the CI ends).
 Usage (from DecodingMatters/): python code/analyze_e7_e8.py --category Video_Games --variant ce --name games_ce
 """
@@ -41,6 +41,11 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
         add(f'D3-LN a={a}', f'd3ln_{variant}_a{a}_t1.0')
     for g, l in DBS:
         add(f'DBS G={g} lambda={l}', f'dbs_g{g}_l{l}')
+    ctrl = {}   # control of G groups: lambda = 1e-4 in the same code path (transformers refuses lambda = 0; see check_dbs_lambda0.py)
+    for g in sorted({g for g, _ in DBS}):
+        if os.path.exists(base + f'dbs_g{g}_l0.0001.json'):
+            ctrl[g] = f'DBS G={g} lambda=0.0001 (control)'
+            runs[ctrl[g]] = lists_from_json(base + f'dbs_g{g}_l0.0001.json')
     assert 'RLN-10' in runs and 'LN-10' in runs, 'RLN-10 / LN-10 reference runs are missing'
     sc = {k: per_row(v, targets)[0] for k, v in runs.items()}       # (hit, ndcg) dicts keyed by K
     H = lambda k, K=10: sc[k][0][K]
@@ -66,10 +71,16 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
             eff.append(f'{a},{m},{fmt(rln - ln, idx)},{fmt(d3ln - ln, idx)},{fmt(d3 - rln, idx)},{fmt((d3 - rln) - (d3ln - ln), idx)},{fmt(d3 - d3ln, idx)}')
     open(f'{out_dir}/e8_{name}_effects.csv', 'w').write('\n'.join(eff) + '\n')
 
-    # ---- E7: diverse beam search (only where DBS runs exist) ----
-    e7 = ['RLN-10'] + [k for k in runs if k.startswith('DBS')]
-    if len(e7) > 1:
-        open(f'{out_dir}/e7_{name}_accuracy.csv', 'w').write('\n'.join(acc_rows(e7, 'RLN-10')) + '\n')
+    # ---- E7: diverse beam search (only where DBS runs exist), against RLN-10 and against the same G with lambda = 1e-4 ----
+    dbs = {f'DBS G={g} lambda={l}': g for g, l in DBS if f'DBS G={g} lambda={l}' in runs}
+    e7 = ['RLN-10'] + list(ctrl.values()) + list(dbs)
+    if dbs:
+        out = acc_rows(e7, 'RLN-10')
+        out[0] += ',dHR@10 vs lambda=1e-4 control [95% CI],dNDCG@10 vs lambda=1e-4 control [95% CI]'
+        for i, k in enumerate(e7, start=1):
+            c = ctrl.get(dbs.get(k))
+            out[i] += f',{fmt(H(k) - H(c), idx)},{fmt(N(k) - N(c), idx)}' if c else ',,'
+        open(f'{out_dir}/e7_{name}_accuracy.csv', 'w').write('\n'.join(out) + '\n')
 
     # ---- diversity of every run ----
     D = Diversity(category, data_dir=data_dir)
@@ -77,9 +88,9 @@ def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', nam
     divdf = pd.DataFrame(div).T
     divdf.insert(0, 'HR@10', [H(k).mean() for k in divdf.index])
     divdf.loc[[k for k in divdf.index if k in e8]].to_csv(f'{out_dir}/e8_{name}_diversity.csv', float_format='%.4f')
-    if len(e7) > 1:
+    if dbs:
         divdf.loc[[k for k in divdf.index if k in e7]].to_csv(f'{out_dir}/e7_{name}_diversity.csv', float_format='%.4f')
-    for f in [f'e8_{name}_accuracy', f'e8_{name}_effects'] + ([f'e7_{name}_accuracy'] if len(e7) > 1 else []):
+    for f in [f'e8_{name}_accuracy', f'e8_{name}_effects'] + ([f'e7_{name}_accuracy'] if dbs else []):
         print(open(f'{out_dir}/{f}.csv').read())
     pd.set_option('display.width', 250)
     print(divdf.round(3).to_string())

@@ -167,13 +167,17 @@ def main(
             )
     
         s = generation_output.sequences[:, L:]
-        sequence_scores = [[0 for i in range(len(generation_output.scores))] for _ in range(num_beams)]
-        for i in range(0 if num_beam_groups > 1 else num_beams):  # group beam search stores group-local beam indices: skip the per-token scores
-            for j in range(L, len(generation_output.sequences[i])):
-                beam_index = generation_output.beam_indices[i][j - L]
-                if beam_index != -1:
-                    sequence_scores[i][j - L] = generation_output.scores[j - L][beam_index][generation_output.sequences[i][j]].item()
-        scores = generation_output.sequences_scores.tolist()
+        if num_beams == 1:  # greedy search returns no beam scores: the score is the sum of the processed per-token scores
+            sequence_scores = [[generation_output.scores[t][0][s[0][t]].item() for t in range(len(generation_output.scores))]]
+            scores = [sum(sequence_scores[0])]
+        else:
+            sequence_scores = [[0 for i in range(len(generation_output.scores))] for _ in range(num_beams)]
+            for i in range(0 if num_beam_groups > 1 else num_beams):  # group beam search stores group-local beam indices: skip the per-token scores
+                for j in range(L, len(generation_output.sequences[i])):
+                    beam_index = generation_output.beam_indices[i][j - L]
+                    if beam_index != -1:
+                        sequence_scores[i][j - L] = generation_output.scores[j - L][beam_index][generation_output.sequences[i][j]].item()
+            scores = generation_output.sequences_scores.tolist()
         output = tokenizer.batch_decode(s, skip_special_tokens=True)
         output = [_.split("Response:")[-1] for _ in output]
         real_outputs = [output[i * num_beams: (i + 1) * num_beams] for i in range(len(output) // num_beams)]

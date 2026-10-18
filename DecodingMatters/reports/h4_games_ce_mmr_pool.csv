@@ -1,0 +1,2 @@
+pool,K,rows,target in pool (HR@K),titles outside the catalogue,sasrec config
+rln_b50,50,5000,0.2146,4,lr0.0001_wd0.0001_do0.5
