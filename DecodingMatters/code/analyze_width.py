@@ -18,7 +18,7 @@ from analyze_e6 import B, fmt, lists_from_json, lists_from_npz, load_npz, per_ro
 from d3_utils import norm_title, sampled_rows
 
 
-def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', name='games_ce', alpha=0.7, widths=(10, 20, 30, 50),
+def main(category='Video_Games', split='valid', max_rows=5000, variant='ce', name='games_ce', alpha=0.7, widths=(10, 20, 30, 40, 50),
          out_dir='reports', data_dir='data'):
     alpha = float(alpha)
     rows = sampled_rows(glob.glob(f'{data_dir}/Amazon/{split}/{category}_5_*11.csv')[0], max_rows)
