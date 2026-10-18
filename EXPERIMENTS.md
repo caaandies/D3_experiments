@@ -21,7 +21,7 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
 | C2 | our D3 implementation | Games, 24-500 valid rows | done |
 | C3 | our assistant: CE-SASRec | six datasets, test | done |
 | M1 | late fusion of the LLM's own list | Games, valid + test | done |
-| M2 | decoding fusion vs late fusion at equal width | Games, valid + test | done; widths 20-50 only at alpha 0.7, 20 and 30 only valid |
+| M2 | decoding fusion vs late fusion at equal width | Games, valid + test | done; widths 20-50 only at alpha 0.7 |
 | M3 | how complementary the LLM's and SASRec's top-10 lists are | Games, valid + test | done |
 | H1 | removing length normalisation and list diversity | Games, valid + test | done |
 | H2 | the assistant and list diversity under RLN | Games, valid + test | done |
@@ -356,16 +356,17 @@ of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze
 - Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition}.csv` (labels `fuse10`, `fuse50`),
   `fusion_games{,_test}_ce_pool{10,50}.{csv,npz}` (fine alpha grid).
 
-## M2. Decoding fusion vs late fusion at equal width (valid 2026-10-09, 2026-10-12 and 2026-10-18; test 2026-10-12 and 2026-10-13)
+## M2. Decoding fusion vs late fusion at equal width (valid 2026-10-09, 2026-10-12 and 2026-10-18; test 2026-10-12, 2026-10-13 and 2026-10-18)
 - Question: with the same number of beams, does mixing SASRec into the beam search (DF) give a better top-10 than late fusion of
   the LLM's own beams (LF)? How does the difference depend on the width?
 - Why: by C2 both rank finished titles by the same F, so the only difference is which titles the search keeps. This is the part
   of D3 that is specific to decoding.
-- Comparison: DF-10 - LF-10 (four alphas); DF-50 - LF-50 (alpha 0.7); DF-B - LF-B for B in {10, 20, 30, 50} (alpha 0.7, valid).
+- Comparison: DF-10 - LF-10 (four alphas); DF-50 - LF-50 (alpha 0.7); DF-B - LF-B for B in {10, 20, 30, 40, 50} (alpha 0.7,
+  valid and test).
   Context: the width effect within DF, DF-50 - DF-10 (alpha 0.7).
 - Setup: DF-10 from `e6_stage2.sh` / `e6_test.sh`; DF-50 from `e6_d3_b50.sh` (tag `d3_ce_a0.7_b50_t1.0`, its first 10 of 50 by F).
-  Alpha 0.7 was chosen for width 50 because the LF-50 maximum is there on both splits. Widths 20 and 30: `s4_m2_queue.sh` (tags
-  `rln_b<B>` and `d3_ce_a0.7_b<B>_t1.0`); LF-B from `code/late_fusion.py` on `rln_b<B>`; DF-B = the first 10 of its B by F.
+  Alpha 0.7 was chosen for width 50 because the LF-50 maximum is there on both splits. Widths 20, 30 and 40: `s4_m2_queue.sh`, stages 3
+  and 5 (tags `rln_b<B>` and `d3_ce_a0.7_b<B>_t1.0`); LF-B from `code/late_fusion.py` on `rln_b<B>`; DF-B = the first 10 of its B by F.
 - Result:
 
 | comparison | split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -386,30 +387,40 @@ of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze
   119 of 121 (valid), 108 of 108 (test). 98.5% (valid) and 98.1% (test) of the titles in DF-50's top 10 are among the LLM's 50 beams
   (DF-10: 96.4%, valid).
 
-  Beam width (valid, alpha 0.7; HR@10 / NDCG@10; last column: share of DF-B's top-10 titles that are among the LLM's own B beams):
+  Beam width (alpha 0.7; HR@10 / NDCG@10; last column: share of DF-B's top-10 titles that are among the LLM's own B beams):
 
-| B | DF-B | LF-B | RLN-B top-10 | DF-B - LF-B, dHR@10 | DF-B - LF-B, dNDCG@10 | DF titles in the LLM's B beams |
-|---|---|---|---|---|---|---|
-| 10 | 0.1096 / 0.0678 | 0.1024 / 0.0653 | 0.1024 / 0.0639 | +0.0072 [+0.0026; +0.0114] | +0.0025 [+0.0007; +0.0042] | 71.6% |
-| 20 | 0.1160 / 0.0697 | 0.1148 / 0.0692 | 0.1058 / 0.0652 | +0.0012 [-0.0014; +0.0036] | +0.0005 [-0.0004; +0.0014] | 90.2% |
-| 30 | 0.1158 / 0.0698 | 0.1156 / 0.0695 | 0.1056 / 0.0651 | +0.0002 [-0.0018; +0.0022] | +0.0003 [-0.0004; +0.0010] | 95.4% |
-| 50 | 0.1168 / 0.0702 | 0.1166 / 0.0701 | 0.1054 / 0.0650 | +0.0002 [-0.0004; +0.0010] | +0.0001 [-0.0002; +0.0004] | 98.5% |
+| B | split | DF-B | LF-B | RLN-B top-10 | DF-B - LF-B, dHR@10 | DF-B - LF-B, dNDCG@10 | DF titles in the LLM's B beams |
+|---|---|---|---|---|---|---|---|
+| 10 | valid | 0.1096 / 0.0678 | 0.1024 / 0.0653 | 0.1024 / 0.0639 | +0.0072 [+0.0026; +0.0114] | +0.0025 [+0.0007; +0.0042] | 71.6% |
+| 20 | valid | 0.1160 / 0.0697 | 0.1148 / 0.0692 | 0.1058 / 0.0652 | +0.0012 [-0.0014; +0.0036] | +0.0005 [-0.0004; +0.0014] | 90.2% |
+| 30 | valid | 0.1158 / 0.0698 | 0.1156 / 0.0695 | 0.1056 / 0.0651 | +0.0002 [-0.0018; +0.0022] | +0.0003 [-0.0004; +0.0010] | 95.4% |
+| 40 | valid | 0.1166 / 0.0701 | 0.1164 / 0.0700 | 0.1054 / 0.0650 | +0.0002 [-0.0010; +0.0014] | +0.0001 [-0.0003; +0.0006] | 97.6% |
+| 50 | valid | 0.1168 / 0.0702 | 0.1166 / 0.0701 | 0.1054 / 0.0650 | +0.0002 [-0.0004; +0.0010] | +0.0001 [-0.0002; +0.0004] | 98.5% |
+| 10 | test | 0.0886 / 0.0542 | 0.0856 / 0.0533 | 0.0856 / 0.0532 | +0.0030 [-0.0012; +0.0072] | +0.0009 [-0.0006; +0.0027] | 70.2% |
+| 20 | test | 0.0958 / 0.0569 | 0.0932 / 0.0558 | 0.0880 / 0.0544 | +0.0026 [-0.0002; +0.0054] | +0.0011 [+0.0001; +0.0021] | 89.0% |
+| 30 | test | 0.0960 / 0.0568 | 0.0966 / 0.0570 | 0.0888 / 0.0547 | -0.0006 [-0.0024; +0.0014] | -0.0002 [-0.0009; +0.0005] | 94.7% |
+| 40 | test | 0.0956 / 0.0568 | 0.0964 / 0.0571 | 0.0878 / 0.0543 | -0.0008 [-0.0024; +0.0006] | -0.0003 [-0.0008; +0.0002] | 97.1% |
+| 50 | test | 0.0960 / 0.0570 | 0.0966 / 0.0572 | 0.0878 / 0.0543 | -0.0006 [-0.0014; +0.0000] | -0.0003 [-0.0005; -0.0000] | 98.1% |
 
 ![Decoding fusion vs late fusion against the beam width](DecodingMatters/reports/figures/m2_games_width.png)
 
-Figure 2. Left: HR@10 of DF-B, LF-B and the LLM alone (RLN-B, first 10) against the beam width B. Right: DF-B - LF-B in HR@10 on
-the same rows; bars = paired-bootstrap 95% CI. Games, valid, 5000 rows, CE-SASRec, alpha 0.7, RLN.
+Figure 2. DF-B - LF-B against the beam width B, in HR@10 (left) and NDCG@10 (right), on valid and on test (points shifted
+slightly along x); the same rows within a split; bars = paired-bootstrap 95% CI. Games, 5000 rows per split, CE-SASRec, alpha 0.7,
+RLN. The HR@10 and NDCG@10 of every arm are in the table above.
 
 - Conclusion: at width 10, DF beats LF in HR@10 on valid at every alpha (CIs above 0); on test the direction is the same but every
   CI includes 0. At width 50 (alpha 0.7) DF and LF give the same top-10 quality on both splits (differences +0.0002 and -0.0006).
-  The titles DF adds at width 10 are mostly titles the LLM itself has within its 50 beams. On valid at alpha 0.7 the difference
-  falls from +0.0072 at width 10 to +0.0012 at width 20 and +0.0002 at widths 30 and 50; from width 20 on its CI includes 0. Over
-  the same widths the share of DF's top-10 titles that the LLM alone also finds with the same width rises from 71.6% to 98.5%.
-- Caveats: width 50 only at alpha 0.7; widths 20 and 30 only at alpha 0.7 and on valid; widths above 50 not run. LF-50 needs a
-  50-beam LLM run, DF-10 does not.
+  The titles DF adds at width 10 are mostly titles the LLM itself has within its 50 beams. At alpha 0.7 the difference shrinks with
+  the width. On valid it is +0.0072 in HR@10 at width 10 and +0.0002 to +0.0012 from width 20 on (CIs include 0). On test it is
+  +0.0030 at width 10 (CI includes 0) and +0.0026 [-0.0002; +0.0054] at width 20, where dNDCG@10 is +0.0011 [+0.0001; +0.0021];
+  from width 30 on it is -0.0008 to -0.0006 (CIs include 0; dNDCG@10 at width 50 is -0.0003 [-0.0005; -0.0000]). So in HR@10 the
+  two methods are indistinguishable from width 20 on valid and from width 30 on test. Over the widths 10 to 50 the share of DF's
+  top-10 titles that the LLM alone also finds with the same width rises from 71.6% to 98.5% (valid) and from 70.2% to 98.1% (test).
+- Caveats: widths 20-50 only at alpha 0.7; widths below 10 and above 50 not run; one row sample per split. LF-B needs a B-beam LLM
+  run, DF-10 does not.
 - Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition,hits}.csv` (decomposition columns
-  "search vs fuse10 (D3-fuse10)" and "equal width: D3-50 top10 - fuse50"); width: `m2_games_ce_width.csv`,
-  `fusion_games_ce_pool{20,30}.{csv,npz}`; figure `code/plot_m2_width.py`.
+  "search vs fuse10 (D3-fuse10)" and "equal width: D3-50 top10 - fuse50"); width: `m2_games{,_test}_ce_width.csv`
+  (`code/analyze_width.py`), `fusion_games{,_test}_ce_pool{20,30,40}.{csv,npz}`; figure `code/plot_m2_width.py`.
 
 ## M3. How complementary are the LLM's and SASRec's top-10 lists? (valid 2026-10-09, test 2026-10-12)
 - Question: on how many rows does only one of the two models hit, and how much do their top-10 lists overlap?
@@ -566,7 +577,9 @@ DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference poin
   models have the same HR@10 on Games.)
 - With BCE-SASRec the assistant lowers HR@10 (S4): how does the paper turn BCE scores into the assistant's probabilities, and does
   alpha between 0.9 and 1 change this?
-- DF - LF at widths 20 and 30 on test and at other alphas; the exact top-10 of F over the whole catalogue (M2).
+- DF - LF against the width at other alphas, below 10 and above 50 beams; the exact top-10 of F over the whole catalogue (M2).
+  A possible method for all of these at once: the LLM's log-probabilities over the whole title trie per row (one teacher-forced
+  pass), then beam search of any width simulated on CPU; it must first reproduce the existing runs.
 - Beam-width control for DBS (H3); MMR (H4).
 - Other datasets; several SASRec seeds.
 - The items of "Not reproduced from the paper" (S).

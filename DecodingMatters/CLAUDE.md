@@ -76,6 +76,8 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   per process (prompt x beams x 152k vocab at the first step): at most ~3 shards per GPU, otherwise CUDA OOM. `RESUME=1 RESUME_SPREAD=1`
   re-runs only the shards without a json (`eval_common.sh`). Measured on 5000 rows (24 shards on GPUs 0-3): plain 10 beams 9-10 min, D3 ~17 min
   (~1.9 s/row/shard vs ~1.5 plain), diverse beam search ~18 min, 50 beams ~45 min (plus the OOM episode: 11 of 24 shards died, re-run with RESUME);
+  20 / 30 / 40 beams on 16 / 12 / 12 shards: LLM-only 15 / 25 / 27 min, DF 31 / 44 / 52 min (40 beams at 3 shards per GPU: 2 shards hit
+  CUDA OOM on GPU 0, resumed);
   24 shards are only ~15% faster than 12, the GPUs are the limit.
 - Analysis scripts keep the old experiment numbers in their names (`e6_*`, `e7_*`, `e8_*`; the old-to-new map is at the top of
   EXPERIMENTS.md). `code/analyze_e6.py` (S4, M1-M3, H2; reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`,
