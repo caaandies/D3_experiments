@@ -1,0 +1,4 @@
+split,rows,G,plain run,identical ordered lists,identical title sets,HR@10 DBS lambda=1e-4,HR@10 plain x G,"median |score difference|, shared titles"
+valid,5000,2,rln_b5,0.6584,0.759,0.0738,0.0714,0.0131
+valid,5000,5,rln_b2,0.8214,0.836,0.0442,0.0434,0.023
+valid,5000,10,rln_b1,0.89,0.89,0.0272,0.0266,0.0236

@@ -79,13 +79,19 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   20 / 30 / 40 beams on 16 / 12 / 12 shards: LLM-only 15 / 25 / 27 min, DF 31 / 44 / 52 min (40 beams at 3 shards per GPU: 2 shards hit
   CUDA OOM on GPU 0, resumed);
   24 shards are only ~15% faster than 12, the GPUs are the limit.
+  Plain RLN with 5 / 2 / 1 beams: 6 / 4 / 3 min; DBS on test 10-18 min (24 shards). `--num_beams 1` = greedy (score = sum of the
+  processed per-token scores). transformers refuses group beam search with `--diversity_penalty 0`: use 1e-4 as the near-zero control.
+- bf16 numerics depend on the batch shape: the same title gets a different sequence score when the model runs 10 rows (DBS) instead
+  of 5 (plain 5-beam search), median |difference| 0.013-0.024 (H3 check), enough to reorder near ties and change the beam path in
+  about a third of the rows. Runs that differ in the number of rows per forward pass are not bit-comparable.
 - Analysis scripts keep the old experiment numbers in their names (`e6_*`, `e7_*`, `e8_*`; the old-to-new map is at the top of
   EXPERIMENTS.md). `code/analyze_e6.py` (S4, M1-M3, H2; reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`,
   `control_rerank.py` (`--out_csv`; its controls were dropped from the log), `diversity.py`, `check_identity.py` (C2), `plot_e6.py` (its
   figures are no longer in the log and were deleted; rerunning it recreates them; matplotlib 3.10.3 is in `.venv`). `e6_test.sh` = the test confirmation driver (RESUME retry loop; `e6_stage{1,2}.sh` take `SPLIT=test`). `e6_d3_b50.sh` = D3 with 50 beams (same retry pattern; ~1 h for 5000 rows on 12 shards, 3 per GPU). `s4_m2_queue.sh` = the
   2026-10-17 queue (DF-LN-10 on test, S4 with BCE-SASRec on valid and test, RLN-B / DF-B at B = 20, 30 on valid; `STAGES` selects). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (H3 and S4/S5/H1 analysis and figures; the analysis takes ~10 min when the machine is busy;
   `--variant bce`, `--split test` work, the test LN-10 is tag `base`). `code/analyze_width.py` + `code/plot_m2_width.py` (M2 beam width; needs
-  `late_fusion.py` npz for every pool). Never `pkill -f` a pattern that occurs in your own command line.
+  `late_fusion.py` npz for every pool). `h3_queue.sh` (H3: lambda ~ 0 controls, test), `code/check_dbs_lambda0.py`
+  (H3 equivalence check), `code/mmr.py` (H4, CPU, ~2 min per split), `code/plot_h3_h4.py` (H4 figure). Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.

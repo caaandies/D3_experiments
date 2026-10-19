@@ -25,8 +25,8 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
 | M3 | how complementary the LLM's and SASRec's top-10 lists are | Games, valid + test | done |
 | H1 | removing length normalisation and list diversity | Games, valid + test | done |
 | H2 | the assistant and list diversity under RLN | Games, valid + test | done |
-| H3 | diverse beam search | Games, valid | valid only; beam-width control not run |
-| H4 | MMR over the LLM pool | - | not run |
+| H3 | diverse beam search | Games, valid + test | done |
+| H4 | MMR over the LLM pool | Games, valid + test | done |
 
 | Old entry | New place |
 |---|---|
@@ -522,55 +522,125 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
 - Caveats: our measures; diversity values without CIs; one dataset, one SASRec seed.
 - Source: `DecodingMatters/reports/e6_games{,_test}_ce_{diversity,slices}.csv`.
 
-## H3. Diverse beam search: what does forced diversity do to accuracy? (valid; two configurations 2026-10-09, five 2026-10-13)
+## H3. Diverse beam search: what does forced diversity do to accuracy? (valid 2026-10-09, 2026-10-13 and 2026-10-19; test 2026-10-19)
 - Question: if we force within-list diversity in the LLM's own decoding (no assistant), does HR@10 rise or fall?
 - Why: the paper links homogeneity to lost accuracy. Forcing diversity directly tests whether diversity as such buys accuracy. The
   paper cites diverse beam search (DBS, Vijayakumar et al. 2016) but compares only temperature.
-- Comparison: DBS G x lambda vs RLN-10 (G = 1 is RLN-10).
+- Comparison: (a) DBS G x lambda vs RLN-10 (total effect); (b) DBS G x lambda vs the same G at lambda = 1e-4 (the diversity penalty
+  alone, one component); (c) the same G at lambda = 1e-4 vs RLN-10 (the group structure alone). (a) = (b) + (c).
 - Setup: HF group beam search on the RLN-decoded LLM (`--length_penalty 0.0`, no assistant), `num_beams=10` split into G groups. At
   each step the groups choose their tokens one after another; a token already chosen by an earlier group at this step gets lambda
   subtracted per earlier group (Hamming penalty). Each group keeps its own beam(s) to the end of the title (the title trie still
-  applies); the 10 returned titles are sorted by the penalised score. lambda = 0 with 10 one-beam groups is degenerate (ten identical
-  greedy paths). Code: `LogitProcesser.py` counts decoding steps per group (calls // groups), uses the group size as the row block and
-  does not re-normalise the already penalised scores; `evaluate.py --num_beam_groups --diversity_penalty` (per-token
-  `predict_seq_score` is not filled in this mode). Checked on 24 rows: 10 catalogue titles per row, regular path unchanged. Driver
-  `e7_dbs.sh` (tag `dbs_g<groups>_l<lambda>`), the valid sample.
-- Result (dHR@10 / dNDCG@10 vs RLN-10, paired bootstrap 95% CI):
+  applies); the 10 returned titles are sorted by the penalised score. Code: `LogitProcesser.py` counts decoding steps per group
+  (calls // groups), uses the group size as the row block and does not re-normalise the already penalised scores; `evaluate.py
+  --num_beam_groups --diversity_penalty` (per-token `predict_seq_score` is not filled in this mode). Checked on 24 rows: 10 catalogue
+  titles per row, regular path unchanged. Drivers `e7_dbs.sh` (valid), `h3_queue.sh` (controls, test); tag `dbs_g<groups>_l<lambda>`.
+  Control: transformers refuses lambda = 0 with groups (the groups would be identical), so the control is lambda = 1e-4 in the same
+  code path. With lambda = 0 the G groups are G identical beam searches with 10/G beams, so the list holds each of 10/G titles G
+  times. Check (`code/check_dbs_lambda0.py`): the lambda = 1e-4 lists equal the plain RLN run with 10/G beams, each title repeated G
+  times, in 66% / 82% / 89% of the rows (G = 2 / 5 / 10; valid; test 65% / 81% / 89%); HR@10 0.0738 vs 0.0714, 0.0442 vs 0.0434,
+  0.0272 vs 0.0266 (valid). The rest differ through bf16 numerics: the model sees 10 rows in DBS and 10/G rows in the plain run,
+  and a title found by both gets a different score (median absolute difference 0.013 / 0.023 / 0.024, valid), far more than the
+  1e-4 per token that lambda adds.
+- Result (paired bootstrap 95% CI; NDCG@10 deltas in the csv):
 
-| config (groups x beams per group) | HR@10 | NDCG@10 | dHR@10 vs RLN-10 | dNDCG@10 vs RLN-10 | bleu | prefix_entropy | distinct | cat_entropy | hist_repeat | coverage |
-|---|---|---|---|---|---|---|---|---|---|---|
-| RLN-10 (reference, no groups) | 0.1024 | 0.0639 | | | 0.166 | 2.068 | 10.000 | 0.772 | 0.103 | 0.334 |
-| G=2 (2x5), lambda=0.5 | 0.0878 | 0.0422 | -0.0146 [-0.0190; -0.0104] | -0.0217 [-0.0249; -0.0184] | 0.186 | 1.885 | 9.259 | 0.844 | 0.097 | 0.330 |
-| G=2 (2x5), lambda=1.0 | 0.0886 | 0.0520 | -0.0138 [-0.0186; -0.0090] | -0.0119 [-0.0146; -0.0094] | 0.142 | 2.016 | 9.951 | 0.923 | 0.084 | 0.358 |
-| G=5 (5x2), lambda=0.5 | 0.0816 | 0.0375 | -0.0208 [-0.0268; -0.0154] | -0.0264 [-0.0303; -0.0225] | 0.147 | 1.964 | 9.136 | 0.872 | 0.095 | 0.314 |
-| G=5 (5x2), lambda=1.0 | 0.0772 | 0.0440 | -0.0252 [-0.0314; -0.0192] | -0.0199 [-0.0238; -0.0162] | 0.105 | 2.097 | 9.864 | 0.973 | 0.072 | 0.307 |
-| G=10 (10x1), lambda=0.5 | 0.0838 | 0.0324 | -0.0186 [-0.0240; -0.0134] | -0.0315 [-0.0357; -0.0276] | 0.160 | 1.948 | 8.276 | 0.813 | 0.112 | 0.270 |
-| G=10 (10x1), lambda=1.0 | 0.0846 | 0.0378 | -0.0178 [-0.0240; -0.0118] | -0.0261 [-0.0303; -0.0221] | 0.088 | 2.201 | 9.577 | 0.950 | 0.086 | 0.285 |
-| G=10 (10x1), lambda=2.0 | 0.0740 | 0.0400 | -0.0284 [-0.0352; -0.0218] | -0.0239 [-0.0281; -0.0197] | 0.055 | 2.286 | 9.938 | 1.069 | 0.063 | 0.282 |
+| config (groups x beams per group) | split | HR@10 / NDCG@10 | (a) dHR@10 vs RLN-10 | (b) dHR@10 vs the same G at lambda=1e-4 | bleu | prefix_entropy | distinct | cat_entropy | coverage |
+|---|---|---|---|---|---|---|---|---|---|
+| RLN-10 (reference, no groups) | valid | 0.1024 / 0.0639 |  |  | 0.166 | 2.068 | 10.000 | 0.772 | 0.334 |
+| G=2 (2x5), lambda=1e-4 (control) | valid | 0.0738 / 0.0361 | -0.0286 [-0.0334; -0.0244] |  | 0.304 | 1.428 | 5.157 | 0.597 | 0.244 |
+| G=5 (5x2), lambda=1e-4 (control) | valid | 0.0442 / 0.0160 | -0.0582 [-0.0650; -0.0520] |  | 0.617 | 0.624 | 2.137 | 0.309 | 0.149 |
+| G=10 (10x1), lambda=1e-4 (control) | valid | 0.0272 / 0.0080 | -0.0752 [-0.0828; -0.0682] |  | 0.966 | 0.058 | 1.102 | 0.029 | 0.077 |
+| G=2 (2x5), lambda=0.5 | valid | 0.0878 / 0.0422 | -0.0146 [-0.0190; -0.0104] | +0.0140 [+0.0108; +0.0174] | 0.186 | 1.885 | 9.259 | 0.844 | 0.330 |
+| G=2 (2x5), lambda=1.0 | valid | 0.0886 / 0.0520 | -0.0138 [-0.0186; -0.0090] | +0.0148 [+0.0116; +0.0184] | 0.142 | 2.016 | 9.951 | 0.923 | 0.358 |
+| G=5 (5x2), lambda=0.5 | valid | 0.0816 / 0.0375 | -0.0208 [-0.0268; -0.0154] | +0.0374 [+0.0326; +0.0428] | 0.147 | 1.964 | 9.136 | 0.872 | 0.314 |
+| G=5 (5x2), lambda=1.0 | valid | 0.0772 / 0.0440 | -0.0252 [-0.0314; -0.0192] | +0.0330 [+0.0280; +0.0384] | 0.105 | 2.097 | 9.864 | 0.973 | 0.307 |
+| G=10 (10x1), lambda=0.5 | valid | 0.0838 / 0.0324 | -0.0186 [-0.0240; -0.0134] | +0.0566 [+0.0504; +0.0636] | 0.160 | 1.948 | 8.276 | 0.813 | 0.270 |
+| G=10 (10x1), lambda=1.0 | valid | 0.0846 / 0.0378 | -0.0178 [-0.0240; -0.0118] | +0.0574 [+0.0510; +0.0642] | 0.088 | 2.201 | 9.577 | 0.950 | 0.285 |
+| G=10 (10x1), lambda=2.0 | valid | 0.0740 / 0.0400 | -0.0284 [-0.0352; -0.0218] | +0.0468 [+0.0410; +0.0532] | 0.055 | 2.287 | 9.938 | 1.069 | 0.282 |
+| RLN-10 (reference, no groups) | test | 0.0856 / 0.0532 |  |  | 0.165 | 2.072 | 10.000 | 0.783 | 0.351 |
+| G=2 (2x5), lambda=1e-4 (control) | test | 0.0578 / 0.0286 | -0.0278 [-0.0324; -0.0234] |  | 0.306 | 1.434 | 5.156 | 0.607 | 0.257 |
+| G=5 (5x2), lambda=1e-4 (control) | test | 0.0374 / 0.0133 | -0.0482 [-0.0540; -0.0424] |  | 0.620 | 0.625 | 2.147 | 0.306 | 0.156 |
+| G=10 (10x1), lambda=1e-4 (control) | test | 0.0228 / 0.0067 | -0.0628 [-0.0696; -0.0560] |  | 0.967 | 0.059 | 1.107 | 0.031 | 0.082 |
+| G=2 (2x5), lambda=0.5 | test | 0.0712 / 0.0347 | -0.0144 [-0.0188; -0.0100] | +0.0134 [+0.0104; +0.0168] | 0.184 | 1.899 | 9.258 | 0.846 | 0.340 |
+| G=2 (2x5), lambda=1.0 | test | 0.0702 / 0.0425 | -0.0154 [-0.0196; -0.0110] | +0.0124 [+0.0094; +0.0156] | 0.140 | 2.028 | 9.946 | 0.931 | 0.367 |
+| G=5 (5x2), lambda=0.5 | test | 0.0646 / 0.0287 | -0.0210 [-0.0266; -0.0158] | +0.0272 [+0.0226; +0.0316] | 0.144 | 1.975 | 9.185 | 0.879 | 0.326 |
+| G=5 (5x2), lambda=1.0 | test | 0.0656 / 0.0368 | -0.0200 [-0.0262; -0.0140] | +0.0282 [+0.0236; +0.0330] | 0.102 | 2.102 | 9.882 | 0.984 | 0.316 |
+| G=10 (10x1), lambda=0.5 | test | 0.0668 / 0.0249 | -0.0188 [-0.0240; -0.0140] | +0.0440 [+0.0386; +0.0498] | 0.156 | 1.955 | 8.291 | 0.827 | 0.283 |
+| G=10 (10x1), lambda=1.0 | test | 0.0658 / 0.0299 | -0.0198 [-0.0256; -0.0140] | +0.0430 [+0.0374; +0.0490] | 0.084 | 2.205 | 9.592 | 0.964 | 0.297 |
+| G=10 (10x1), lambda=2.0 | test | 0.0576 / 0.0321 | -0.0280 [-0.0344; -0.0220] | +0.0348 [+0.0294; +0.0402] | 0.052 | 2.286 | 9.934 | 1.074 | 0.292 |
 
 ![HR@10 against list diversity: diverse beam search, decoding fusion and late fusion](DecodingMatters/reports/figures/e7_games_dbs_hr_vs_diversity.png)
 
 Figure 3. HR@10 against within-list BLEU (left, x axis reversed so that more diverse is to the right) and category entropy (right) for
 the seven DBS configurations (purple; bars = paired-bootstrap 95% CI of the difference to RLN-10, drawn around RLN-10's HR@10), with
-DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference points. Games, valid, 5000 rows. In the legend "D3 (10 beams)"
-= DF-10 and "rerank of the 50 LLM beams" = LF-50.
+DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference points. Games, valid, 5000 rows.
 
-- Conclusion: no configuration gains accuracy: dHR@10 -0.0138 ... -0.0284 and dNDCG@10 -0.0119 ... -0.0315, all CIs below 0. Where
-  the lists really become more diverse (G=2 lambda=1, G=5 lambda=1, G=10 lambda>=1: BLEU 0.142 / 0.105 / 0.088 / 0.055, category entropy
-  0.92 ... 1.07), HR@10 falls by 0.014 ... 0.028. At the mild settings the measures do not improve consistently (G=2 lambda=0.5: BLEU 0.186
-  and prefix entropy 1.885 are WORSE than RLN-10's, 0.74 duplicate titles per list), yet HR@10 still falls by 0.0146. That loss comes from
-  the group structure (each group searches with 5 beams instead of 10, duplicates waste slots, the penalised order), not from diversity.
-  HR@5 falls much more than HR@10 (G=10, lambda=0.5: 0.0292 vs 0.0762) because the titles are ordered across groups by the penalised
-  score, so the LLM's best title is no longer ranked first.
-- Caveats: valid only, one dataset, the LLM without assistant. A pure beam-width control (G=2, lambda=0: two identical 5-beam groups)
-  was not run, so the loss is not split into width and diversity. Only the Hamming penalty of HF's group beam search was tried.
-- Source: `DecodingMatters/reports/e7_games_ce_{accuracy,diversity}.csv`; analysis `code/analyze_e7_e8.py`, figure `code/plot_e7_e8.py`.
+- Conclusion: no configuration gains accuracy on either split: (a) dHR@10 -0.0138 ... -0.0284 (valid) and -0.0144 ... -0.0280 (test),
+  all CIs below 0. The group structure alone (c) costs more: -0.0286 / -0.0582 / -0.0752 for G = 2 / 5 / 10 (valid), because with a
+  near-zero penalty the groups return the same titles (5.2 / 2.1 / 1.1 distinct titles per list). The penalty (b) recovers part of
+  that loss at every configuration (+0.0124 ... +0.0574, all CIs above 0) but never reaches RLN-10. At the mild settings the
+  diversity measures do not improve consistently (G=2 lambda=0.5: BLEU 0.186 and prefix entropy 1.885 are worse than RLN-10's, 0.74
+  duplicate titles per list), yet HR@10 still falls by 0.0146 (valid). HR@5 falls much more than HR@10 (G=10, lambda=0.5: 0.0292 vs
+  0.0762, valid) because the titles are ordered across groups by the penalised score, so the LLM's best title is no longer ranked first.
+- Caveats: one dataset, the LLM without assistant, only the Hamming penalty of HF's group beam search. The lambda = 1e-4 control is
+  degenerate (duplicate titles), so (b) mostly measures how the penalty fills the duplicate slots with other titles; it does not
+  separate diversity from search. H4 compares diversity at fixed candidates.
+- Source: `DecodingMatters/reports/e7_games{,_test}_ce_{accuracy,diversity}.csv`; analysis `code/analyze_e7_e8.py`, check
+  `code/check_dbs_lambda0.py` (`h3_dbs_lambda0_check_{valid,test}.csv`), figure `code/plot_e7_e8.py`.
 
-## H4. MMR over the LLM pool (idea, not run)
-- Question: if the 10 titles are chosen from the RLN-50 pool by maximal marginal relevance (LLM score minus similarity to the titles
-  already chosen), how does HR@10 change?
-- Why: the candidates are the same as in LF-50, only diversity varies. This separates diversity from search width, which H3 cannot do.
-  It needs no GPU run.
+## H4. MMR over the LLM's 50-beam pool (valid and test, 2026-10-19)
+- Question: if the 10 titles are chosen from the LLM's own 50-beam pool by maximal marginal relevance (MMR: relevance minus
+  similarity to the titles already chosen), how do HR@10 and list diversity change? Where does MMR lie against DBS (H3) at equal
+  diversity?
+- Why: the candidates are those of one fixed LLM run; only the diversity term varies. This separates diversity from the search,
+  which H3 cannot do. It needs no GPU run.
+- Comparison: MMR at lambda vs lambda = 0 (= RLN-50 top-10: the same pool and relevance, no diversity term). Context: the DBS
+  configurations of H3 on the same diversity axes.
+- Setup: pool = the RLN-50 run (tag `rln_b50`). Relevance = softmax of the LLM sequence log-probs inside the pool. Similarity = cosine
+  of the CE-SASRec item embeddings (the configuration selected on valid), centred on the catalogue mean because the raw embeddings
+  share a common direction (`code/mmr.py`); a title shared by several items gets the mean of their unit vectors. Greedy MMR: first
+  the most relevant title, then each step the title maximising relevance - lambda * (max similarity to the chosen titles); the
+  selection order is the ranking. lambda grid {0, 0.003, 0.01, 0.03, 0.1, 0.3, 1} fixed from the spread of the pool probabilities
+  before any accuracy was computed; the same grid on test, no lambda selected. sasrec_sim = mean pairwise cosine inside the list (the
+  quantity MMR lowers). The target is among the 50 titles in 21.5% (valid) and 19.0% (test) of the rows: the ceiling of HR@10.
+- Result (paired bootstrap 95% CI):
+
+| lambda | split | HR@10 / NDCG@10 | dHR@10 vs lambda=0 | dNDCG@10 vs lambda=0 | bleu | prefix_entropy | cat_entropy | hist_repeat | coverage | sasrec_sim |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | valid | 0.1054 / 0.0650 |  |  | 0.141 | 2.171 | 0.733 | 0.106 | 0.340 | 0.506 |
+| 0.003 | valid | 0.1056 / 0.0650 | +0.0002 [-0.0006; +0.0012] | +0.0000 [-0.0003; +0.0003] | 0.140 | 2.171 | 0.741 | 0.106 | 0.345 | 0.500 |
+| 0.01 | valid | 0.1048 / 0.0647 | -0.0006 [-0.0022; +0.0008] | -0.0003 [-0.0008; +0.0002] | 0.139 | 2.171 | 0.760 | 0.106 | 0.351 | 0.486 |
+| 0.03 | valid | 0.1030 / 0.0641 | -0.0024 [-0.0054; +0.0006] | -0.0010 [-0.0020; +0.0000] | 0.136 | 2.172 | 0.832 | 0.103 | 0.369 | 0.435 |
+| 0.1 | valid | 0.0862 / 0.0564 | -0.0192 [-0.0244; -0.0140] | -0.0086 [-0.0107; -0.0066] | 0.119 | 2.180 | 1.033 | 0.086 | 0.400 | 0.295 |
+| 0.3 | valid | 0.0684 / 0.0469 | -0.0370 [-0.0440; -0.0302] | -0.0181 [-0.0212; -0.0151] | 0.102 | 2.203 | 1.145 | 0.064 | 0.417 | 0.229 |
+| 1 | valid | 0.0566 / 0.0424 | -0.0488 [-0.0568; -0.0414] | -0.0226 [-0.0261; -0.0193] | 0.094 | 2.216 | 1.171 | 0.053 | 0.431 | 0.215 |
+| 0 | test | 0.0878 / 0.0543 |  |  | 0.137 | 2.176 | 0.746 | 0.100 | 0.355 | 0.493 |
+| 0.003 | test | 0.0876 / 0.0542 | -0.0002 [-0.0012; +0.0006] | -0.0001 [-0.0004; +0.0001] | 0.137 | 2.177 | 0.755 | 0.100 | 0.360 | 0.487 |
+| 0.01 | test | 0.0874 / 0.0542 | -0.0004 [-0.0020; +0.0012] | -0.0001 [-0.0007; +0.0004] | 0.135 | 2.178 | 0.777 | 0.100 | 0.370 | 0.472 |
+| 0.03 | test | 0.0848 / 0.0532 | -0.0030 [-0.0058; +0.0000] | -0.0012 [-0.0021; -0.0002] | 0.131 | 2.180 | 0.851 | 0.098 | 0.387 | 0.419 |
+| 0.1 | test | 0.0740 / 0.0478 | -0.0138 [-0.0188; -0.0090] | -0.0065 [-0.0084; -0.0046] | 0.115 | 2.187 | 1.055 | 0.082 | 0.418 | 0.279 |
+| 0.3 | test | 0.0548 / 0.0383 | -0.0330 [-0.0394; -0.0268] | -0.0160 [-0.0188; -0.0134] | 0.098 | 2.209 | 1.159 | 0.060 | 0.434 | 0.216 |
+| 1 | test | 0.0438 / 0.0342 | -0.0440 [-0.0510; -0.0370] | -0.0201 [-0.0233; -0.0171] | 0.091 | 2.220 | 1.186 | 0.051 | 0.447 | 0.203 |
+
+![HR@10 against list diversity: MMR over the LLM pool and diverse beam search](DecodingMatters/reports/figures/h4_games_mmr_vs_dbs.png)
+
+Figure 4. HR@10 against within-list BLEU (left, axis reversed) and category entropy (right), valid (top) and test (bottom). Blue: MMR
+over the 50 LLM beams, labels = lambda; bars = paired-bootstrap 95% CI of the difference to lambda = 0, drawn around its HR@10.
+Purple: the seven DBS configurations of H3; bars = CI of the difference to RLN-10. Black: RLN-10. Games, 5000 rows per split, LLM
+without assistant.
+
+- Conclusion: up to lambda = 0.01 MMR leaves HR@10 unchanged on both splits (within +-0.0006, CIs include 0) while category entropy
+  rises a little (0.733 -> 0.760 valid, 0.746 -> 0.777 test). At lambda = 0.03 category entropy reaches 0.832 / 0.851 for dHR@10
+  -0.0024 [-0.0054; +0.0006] (valid) and -0.0030 [-0.0058; +0.0000] (test); dNDCG@10 on test is below 0. From lambda = 0.1 on HR@10
+  falls by 0.0138 ... 0.0488 (CIs below 0). Against DBS: on the category entropy axis the MMR curve lies above all seven DBS points on
+  both splits. On the BLEU axis it does so only at BLEU >= 0.12; the DBS configurations with lambda = 1 at G = 5 and 10 have a higher
+  HR@10 than MMR at similar BLEU (valid: 0.0772 at BLEU 0.105 and 0.0846 at 0.088 against MMR 0.0684 at 0.102 and 0.0566 at 0.094),
+  and DBS reaches BLEU values (down to 0.055) that no MMR setting reaches (lowest 0.094).
+- Caveats: each method is favoured by one measure. The DBS penalty acts on tokens, close to the BLEU of the first tokens; the SASRec
+  embeddings encode co-consumption, close to categories. The MMR pool comes from a 50-beam run (about five times the GPU time of a
+  10-beam run), and its lambda = 0 point is already above RLN-10 (0.1054 vs 0.1024, M1 (c), CI includes 0). One similarity, one
+  relevance (the LLM alone), one pool; no CIs for the diversity measures.
+- Source: `DecodingMatters/reports/h4_games{,_test}_ce_mmr_{accuracy,diversity,pool}.csv`; `code/mmr.py`; figure `code/plot_h3_h4.py`.
 
 # Open questions (no conclusions yet)
 - SASRec alone as a paired arm against LF and DF: does the combination beat the better of the two models? (CPU only; M3 shows both
@@ -580,7 +650,7 @@ DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference poin
 - DF - LF against the width at other alphas, below 10 and above 50 beams; the exact top-10 of F over the whole catalogue (M2).
   A possible method for all of these at once: the LLM's log-probabilities over the whole title trie per row (one teacher-forced
   pass), then beam search of any width simulated on CPU; it must first reproduce the existing runs.
-- Beam-width control for DBS (H3); MMR (H4).
+- MMR with other similarities (categories, title text), over the late-fusion order (LF-50 plus diversity), or inside decoding (H4).
 - Other datasets; several SASRec seeds.
 - The items of "Not reproduced from the paper" (S).
 - Is the assistant's gain an ensemble of two models or a decoding effect? The entries above answer parts of this question; no
