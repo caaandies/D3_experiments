@@ -11,8 +11,8 @@ copy) plus our changes (`git log`). Run everything from this directory; `README.
 - **alpha** = `--guidance_scale` of `evaluate.py` = weight of the LLM in `S = alpha*S_LLM + (1-alpha)*S_TF` (Eq. 6 in the
   EMNLP PDF). alpha=1 switches the assistant off. The paper also calls the length penalty "alpha" (Eq. 3): different thing.
 - **Decoding fusion (DF)** = the assistant mixed into every beam-search step, as in D3 (`evaluate2.sh`, `--logits_file`).
-  **Late fusion (LF)** = the same mixed score applied to the finished titles of an LLM-only run, top 10 kept. Do not call LF
-  "rerank" in docs; the csv/code labels `fuse10`/`fuse50` (and "rerank" in old figure legends) mean LF-10/LF-50.
+  **Late fusion (LF)** = the same mixed score applied to the finished titles of an LLM-only run, top 10 kept (not "rerank").
+  Arm names (LN-10, RLN-10, DF-10, DF-LN-10, LF-50, DBS G x lambda, ...) and run tags are defined in EXPERIMENTS.md, "Terms".
 
 ## Layout
 - `data` -> `../data` (symlink): raw Amazon-2018 files and `data/Amazon/{train,valid,test,info}`. The original
@@ -25,6 +25,13 @@ copy) plus our changes (`git log`). Run everything from this directory; `README.
   split's csv, column j == `item_id` j).
 - Scripts: `prepare_data.sh`, `evaluate.sh` (no assistant), `evaluate2.sh` (D3), `sweep_alpha.sh` (alpha on a valid
   subset), `eval_common.sh` (`run_eval`, `SPLIT`, `MAX_ROWS`, `GPUS`), `code/summarize.py`, `code/row_loss.py` (leak probe).
+  `repro_baseline.sh` / `repro_diag.sh` (released checkpoints on 5000 test rows per dataset, LN-10 and RLN-10; train-row probe),
+  `games_runs.sh` (every Games run of the log, by stage; skips finished runs, retries failed shards; `DRY_RUN=1` lists what is missing).
+- Analysis (CPU, run from this directory; each script's docstring lists its arms and outputs): `code/analyze_ablation.py`
+  (LN/RLN x assistant), `code/late_fusion.py` (LF orders, `reports/late_fusion_*.npz`), `code/analyze_fusion.py` (DF vs LF at widths
+  10 and 50, needs the LF npz; ~12 min), `code/analyze_width.py` (DF-B vs LF-B), `code/analyze_dbs.py`, `code/check_dbs_lambda0.py`,
+  `code/mmr.py`, `code/check_identity.py`, `code/diversity.py` (list measures), `code/figures.py` (all figures of the log, from
+  the committed csv). `--split test --name <name>_test` gives the test version; the analyses take ~10 min each when the machine is busy.
 - Compute: `evaluate.py` is CPU-bound (batch 1, 10 beams, ~1.5 s/row): use several shards per GPU, e.g.
   `GPUS="0 0 0 1 1 1 2 2 2 3 3 3"`. A full Sports test pass (22,685 rows) takes ~66 min. Fine-tuning Qwen2-0.5B on Sports
   is ~2.5 h per config on 4 GPUs (`train.py` was only smoke-tested, from the released checkpoint).
@@ -66,7 +73,7 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
 
 ## Code gotchas
 - The README results table of the released checkpoints is RLN decoding (`--length_penalty 0.0`, no assistant), **not**
-  what `evaluate.sh` runs (length-normalised): on CDs/Games that baseline is 3-7 SE below the README (EXPERIMENTS.md S3).
+  what `evaluate.sh` runs (length-normalised): on CDs/Games that baseline is 3-7 SE below the README (EXPERIMENTS.md A.3).
   Compare an assistant with RLN only. Toys is the one row that matches neither (README NDCG/HR ratio looks off).
 - `evaluate2.sh` with `GUIDANCE_SCALE=1.0` ignores the assistant (`evaluate.py` returns early): it equals "RLN only".
 - `evaluate.py` loads the whole logits file with `np.load` in every shard: Books files are 14 GB each (x12 shards = 170 GB
@@ -82,16 +89,9 @@ Released LLM checkpoints exist for CDs, Video_Games, Toys_and_Games, Sports_and_
   Plain RLN with 5 / 2 / 1 beams: 6 / 4 / 3 min; DBS on test 10-18 min (24 shards). `--num_beams 1` = greedy (score = sum of the
   processed per-token scores). transformers refuses group beam search with `--diversity_penalty 0`: use 1e-4 as the near-zero control.
 - bf16 numerics depend on the batch shape: the same title gets a different sequence score when the model runs 10 rows (DBS) instead
-  of 5 (plain 5-beam search), median |difference| 0.013-0.024 (H3 check), enough to reorder near ties and change the beam path in
+  of 5 (plain 5-beam search), median |difference| 0.013-0.024 (`code/check_dbs_lambda0.py`), enough to reorder near ties and change the beam path in
   about a third of the rows. Runs that differ in the number of rows per forward pass are not bit-comparable.
-- Analysis scripts keep the old experiment numbers in their names (`e6_*`, `e7_*`, `e8_*`; the old-to-new map is at the top of
-  EXPERIMENTS.md). `code/analyze_e6.py` (S4, M1-M3, H2; reads the runs by file name, writes `reports/e6_*.csv`; ~12 min), `late_fusion.py`,
-  `control_rerank.py` (`--out_csv`; its controls were dropped from the log), `diversity.py`, `check_identity.py` (C2), `plot_e6.py` (its
-  figures are no longer in the log and were deleted; rerunning it recreates them; matplotlib 3.10.3 is in `.venv`). `e6_test.sh` = the test confirmation driver (RESUME retry loop; `e6_stage{1,2}.sh` take `SPLIT=test`). `e6_d3_b50.sh` = D3 with 50 beams (same retry pattern; ~1 h for 5000 rows on 12 shards, 3 per GPU). `s4_m2_queue.sh` = the
-  2026-10-17 queue (DF-LN-10 on test, S4 with BCE-SASRec on valid and test, RLN-B / DF-B at B = 20, 30 on valid; `STAGES` selects). `code/analyze_e7_e8.py`, `code/plot_e7_e8.py` (H3 and S4/S5/H1 analysis and figures; the analysis takes ~10 min when the machine is busy;
-  `--variant bce`, `--split test` work, the test LN-10 is tag `base`). `code/analyze_width.py` + `code/plot_m2_width.py` (M2 beam width; needs
-  `late_fusion.py` npz for every pool). `h3_queue.sh` (H3: lambda ~ 0 controls, test), `code/check_dbs_lambda0.py`
-  (H3 equivalence check), `code/mmr.py` (H4, CPU, ~2 min per split), `code/plot_h3_h4.py` (H4 figure). Never `pkill -f` a pattern that occurs in your own command line.
+- Never `pkill -f` a pattern that occurs in your own command line.
 - `evaluate.py` assumes batch size 1 (reads `L` from the last encoding, indexes the logits per batch); `--temperature`
   applies to the LLM logits only; the SASRec softmax has T=1.
 - A subsampled csv keeps the original row ids in `Unnamed: 0` (they index the logits file): never re-index it.

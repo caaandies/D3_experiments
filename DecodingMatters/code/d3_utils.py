@@ -1,9 +1,22 @@
-"""Shared helpers for the analysis scripts (late fusion, identity checks, curves): catalogue titles, the row sample used by
-split.py, the SASRec probability of a title and the title normalisation of calc.py."""
+"""Shared helpers for the analysis scripts: catalogue titles, the row sample used by split.py, the run files, per-row HR/NDCG, the
+paired bootstrap, the SASRec probability of a title and the title normalisation of calc.py."""
+import glob
 import json
+import re
 
 import numpy as np
 import pandas as pd
+
+B = 2000   # bootstrap resamples of the rows
+
+
+def split_csv(category, split, data_dir='data'):
+    return glob.glob(f'{data_dir}/Amazon/{split}/{category}_5_*11.csv')[0]
+
+
+def run_path(category, split, max_rows, tag):
+    """The merged result json of one run (eval_common.sh: final_result_<split>_n<rows>_<tag>.json)."""
+    return f'output_dir/{category}/final_result_{split}_n{max_rows}_{tag}.json'
 
 
 def norm_title(t):
@@ -60,6 +73,48 @@ def hr_ndcg_from_ranks(ranks, ks=(5, 10)):
     hit = {k: (ranks < k).astype(float) for k in ks}
     ndcg = {k: np.where(ranks < k, 1.0 / np.log2(ranks + 2.0), 0.0) for k in ks}
     return hit, ndcg
+
+
+def lists_from_json(path):
+    """Per-row lists of normalised titles of a merged result json, in the run's own order."""
+    return [[norm_title(p) for p in as_list(r['predict'])] for r in json.load(open(path))]
+
+
+def load_npz(path):
+    """Late-fusion orders of code/late_fusion.py."""
+    z = np.load(path)   # NpzFile re-reads and decompresses an array on EVERY access: read each once
+    return {'alphas': z['alphas'], 'order': z['order'], 'titles': [json.loads(t) for t in z['titles']]}
+
+
+def lists_from_npz(z, alpha):
+    """The late-fusion top-10 lists at one alpha of the grid."""
+    a = int(np.argmin(np.abs(z['alphas'] - alpha)))
+    assert abs(z['alphas'][a] - alpha) < 1e-9, f'alpha {alpha} not in the fusion grid'
+    order, titles = z['order'][a], z['titles']
+    return [[titles[r][j] for j in order[r]] for r in range(len(titles))]
+
+
+def per_row(lists, targets):
+    """((hit, ndcg) dicts keyed by K = 5, 10 with per-row arrays, 0-based target ranks)."""
+    ranks = [target_rank(t, l) for t, l in zip(targets, lists)]
+    return hr_ndcg_from_ranks(ranks, (5, 10)), np.array(ranks)
+
+
+def bootstrap_idx(n, seed=0):
+    """Row indices of B bootstrap resamples [B, n]; the same resamples serve every paired difference on these rows."""
+    return np.random.default_rng(seed).integers(0, n, size=(B, n), dtype=np.int32)
+
+
+def fmt(d, idx):
+    """Mean of a per-row difference and its 95% percentile bootstrap interval: '+0.0034 [+0.0006; +0.0062]'
+    (';' inside the interval keeps the csv columns intact)."""
+    m = d[idx].mean(axis=1)
+    return f'{d.mean():+.4f} [{np.percentile(m, 2.5):+.4f}; {np.percentile(m, 97.5):+.4f}]'
+
+
+def parse_ci(s):
+    """'+0.0034 [+0.0006; +0.0062]' -> (mean, lo, hi)"""
+    return tuple(float(x) for x in re.findall(r'[+-]\d+\.\d+', s))
 
 
 def title_groups(by_title):

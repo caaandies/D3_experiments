@@ -23,12 +23,17 @@ and commit messages are in English.
 
 ## Layout conventions
 - One folder per paper/experiment, with its own `CLAUDE.md` for project-specific facts.
+- Scripts, reports and figures are named by what they contain (e.g. `analyze_fusion.py`, `reports/fusion_games_ce_accuracy.csv`),
+  never by log entry numbers, so renumbering the log renames nothing; the log's Source lines link entries to files. Run labels in
+  csv files and figure legends use the log's notation (DF-10, LF-50, ...). Delete scripts and reports that no entry uses.
 - Gitignored: `.venv/`, `data` (also as a symlink), `logs/`, `temp/`, `output_dir/`, `*.npy`, `*.pt`, per-config run dirs.
 - Keep raw per-row model outputs (needed for paired tests and diversity analyses); commit only small summaries.
-- `EXPERIMENTS.md`: log in blocks. S = reproduction of the paper and the authors' repository only (nothing the paper does not
-  have); C = checks of our pipeline; M, H, ... = our own questions. One entry = one question, written as Question / Why /
+- `EXPERIMENTS.md`: log in blocks lettered in order: A = reproduction of the paper and the authors' repository only (nothing
+  the paper does not have); B = checks of our pipeline; C, D, ... = our own questions, one block per topic. Entries are numbered
+  A.1, A.2, ... (the dot keeps "D.3" apart from the paper's method D3). One entry = one question, written as Question / Why /
   Comparison (one component) / Setup / Result / Conclusion / Caveats / Source; conclusions only about the entry's own question,
-  broader questions go to "Open questions" without a verdict. Logging scheme agreed with the
+  broader questions go to "Open questions" without a verdict. The log holds the current results only: no earlier entry names,
+  commit references or run history (git keeps those). Logging scheme agreed with the
   user but not built yet: one JSON line per run in `results.jsonl` (git commit, config, input hashes, metrics) written by the
   evaluation scripts and a report script that builds the tables, so numbers are never copied by hand.
 

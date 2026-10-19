@@ -1,6 +1,6 @@
-"""Pilot checks of the D3 plumbing (plan E6: V2, V4, V6).
+"""Checks of our D3 implementation (decoding fusion) on one run.
 
-V2  the score of a finished title in a D3 run equals alpha * (LLM-only score of that title) + (1 - alpha) * log p_SASRec(title);
+V2  the score of a finished title in a decoding-fusion run equals alpha * (LLM-only score of that title) + (1 - alpha) * log p_SASRec(title);
     at alpha=0 the LLM term vanishes, so predict_score == log p_SASRec(title) exactly (no RLN run needed).
 V4  at alpha=0 the lists are SASRec's own ranking: compare HR@10 with SASRec ranked directly from the logits on the same rows.
 V6  row alignment: the target of every output record equals item_title of the sampled csv row.

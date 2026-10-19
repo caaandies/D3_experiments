@@ -1,4 +1,4 @@
-"""H4 (EXPERIMENTS.md): maximal marginal relevance (MMR) over the LLM's own candidate pool, on one fixed row sample. CPU only.
+"""Maximal marginal relevance (MMR) over the LLM's own candidate pool, on one fixed row sample. CPU only.
 
 For every row the pool is the list of titles of an LLM-only RLN beam search with K beams (default 50, tag rln_b50).
   relevance  r_i = softmax of the LLM sequence log-probs (predict_score) inside the pool;
@@ -9,11 +9,10 @@ For every row the pool is the list of titles of an LLM-only RLN beam search with
 The list is built greedily: first the most relevant title, then at each step the title that maximises r_i - lambda * max_j sim(i, j)
 over the titles j already chosen. lambda = 0 gives the LLM's own first 10 of the pool (RLN-50 top-10): the control that differs
 only in the diversity term. The selection order is the ranking.
-Writes reports/h4_<name>_mmr_{accuracy,diversity,pool}.csv: HR/NDCG with paired-bootstrap CIs vs lambda = 0 (';' separates the CI
+Writes reports/mmr_<name>_{accuracy,diversity,pool}.csv: HR/NDCG with paired-bootstrap CIs vs lambda = 0 (';' separates the CI
 ends), our diversity measures plus sasrec_sim (mean pairwise cosine inside the list, the quantity MMR lowers), and the pool facts.
-Usage (from DecodingMatters/): python code/mmr.py --split valid --name games_ce
+Usage (from DecodingMatters/): python code/mmr.py --split valid --name games
 """
-import glob
 import json
 import os
 
@@ -22,8 +21,8 @@ import numpy as np
 import pandas as pd
 import torch
 
-from analyze_e6 import B, fmt, lists_from_json, per_row
-from d3_utils import as_list, load_catalog, norm_title, sampled_rows
+from d3_utils import (as_list, bootstrap_idx, fmt, lists_from_json, load_catalog, norm_title, per_row, run_path, sampled_rows,
+                      split_csv)
 from diversity import Diversity
 
 LAMBDAS = (0.0, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
@@ -59,17 +58,18 @@ def mmr(r, S, lam, k=10):
     return chosen
 
 
-def main(category='Video_Games', split='valid', max_rows=5000, pool='rln_b50', name='games_ce', lambdas=LAMBDAS, k=10,
+def main(category='Video_Games', split='valid', max_rows=5000, pool='rln_b50', name='games', lambdas=LAMBDAS, k=10,
          sasrec_dir=None, out_dir='reports', data_dir='data'):
     lambdas = [float(x) for x in (lambdas if isinstance(lambdas, (list, tuple)) else [lambdas])]
-    rows = sampled_rows(glob.glob(f'{data_dir}/Amazon/{split}/{category}_5_*11.csv')[0], max_rows)
+    rows = sampled_rows(split_csv(category, split, data_dir), max_rows)
     targets = [norm_title(t) for t in rows['item_title']]
     n = len(targets)
-    idx = np.random.default_rng(0).integers(0, n, size=(B, n), dtype=np.int32)
-    _, by_title = load_catalog(glob.glob(f'{data_dir}/Amazon/info/{category}_5_*.txt')[0])
+    idx = bootstrap_idx(n)
+    D = Diversity(category, data_dir=data_dir)
+    _, by_title = load_catalog(D.info)
     E, sel = item_unit_vectors(sasrec_dir or f'sasrec/runs/{category}_ce', f'sasrec/runs/{category}_ce_grid.json')
 
-    path = f'output_dir/{category}/final_result_{split}_n{max_rows}_{pool}.json'
+    path = run_path(category, split, max_rows, pool)
     data = json.load(open(path))
     assert len(data) == n, f'{len(data)} records vs {n} sampled rows'
     titles = lists_from_json(path)
@@ -94,7 +94,7 @@ def main(category='Video_Games', split='valid', max_rows=5000, pool='rln_b50', n
     in_pool = np.mean([t in set(ts) for t, ts in zip(targets, titles)])
     os.makedirs(out_dir, exist_ok=True)
     pd.DataFrame([{'pool': pool, 'K': K, 'rows': n, 'target in pool (HR@K)': round(in_pool, 4), 'titles outside the catalogue': unknown,
-                   'sasrec config': sel}]).to_csv(f'{out_dir}/h4_{name}_mmr_pool.csv', index=False)
+                   'sasrec config': sel}]).to_csv(f'{out_dir}/mmr_{name}_pool.csv', index=False)
 
     sc = {lam: per_row(lists[lam], targets)[0] for lam in lambdas}
     H0, N0 = sc[0.0][0][10], sc[0.0][1][10]
@@ -103,9 +103,8 @@ def main(category='Video_Games', split='valid', max_rows=5000, pool='rln_b50', n
         (h, nd) = sc[lam]
         acc.append(f'{lam},{h[5].mean():.4f},{h[10].mean():.4f},{nd[5].mean():.4f},{nd[10].mean():.4f},'
                    f'{fmt(h[10] - H0, idx)},{fmt(nd[10] - N0, idx)}')
-    open(f'{out_dir}/h4_{name}_mmr_accuracy.csv', 'w').write('\n'.join(acc) + '\n')
+    open(f'{out_dir}/mmr_{name}_accuracy.csv', 'w').write('\n'.join(acc) + '\n')
 
-    D = Diversity(category, data_dir=data_dir)
     div = {}
     for lam in lambdas:
         div[lam] = D.run_metrics(lists[lam], rows)[1]
@@ -113,8 +112,8 @@ def main(category='Video_Games', split='valid', max_rows=5000, pool='rln_b50', n
     divdf = pd.DataFrame(div).T
     divdf.index.name = 'lambda'
     divdf.insert(0, 'HR@10', [sc[lam][0][10].mean() for lam in lambdas])
-    divdf.to_csv(f'{out_dir}/h4_{name}_mmr_diversity.csv', float_format='%.4f')
-    print(open(f'{out_dir}/h4_{name}_mmr_pool.csv').read())
+    divdf.to_csv(f'{out_dir}/mmr_{name}_diversity.csv', float_format='%.4f')
+    print(open(f'{out_dir}/mmr_{name}_pool.csv').read())
     print('\n'.join(acc))
     pd.set_option('display.width', 250)
     print(divdf.round(3).to_string())

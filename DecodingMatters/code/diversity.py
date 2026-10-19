@@ -1,4 +1,4 @@
-"""Diversity / homogeneity measures of top-10 lists (our operationalisation: the paper gives no formulas, see EXPERIMENTS.md E6).
+"""Diversity / homogeneity measures of top-10 lists (our operationalisation: the paper gives no formulas).
 
 List level (per row, then averaged):
   bleu            mean pairwise smoothed BLEU-4 between the first 5 tokens of the 10 titles (higher = more similar = more homogeneous)

@@ -1,4 +1,4 @@
-"""Late fusion ("reranking") of an LLM-only candidate pool with SASRec: the part of D3's gain that needs no change of the search.
+"""Late fusion of an LLM-only candidate pool with SASRec: the mixed score of decoding fusion applied to finished titles only.
 
 For every row the pool is the list of titles returned by an LLM-only (RLN) beam search with K beams. Every title gets
     S_alpha = alpha * (LLM sequence log-prob, saved as predict_score) + (1 - alpha) * log p_SASRec(title)
@@ -8,7 +8,7 @@ change (only HR@5 / NDCG); K=50 lets SASRec pull titles from beyond the LLM's ow
 
 Usage (from DecodingMatters/):
   python code/late_fusion.py --rln output_dir/Video_Games/final_result_valid_n5000_rln_b50.json --logits sasrec_logits/ce/Video_Games_valid.npy \
-      --csv "data/Amazon/valid/Video_Games_5_*11.csv" --info "data/Amazon/info/Video_Games_5_*.txt" --max_rows 5000 --out reports/fusion_games_ce_pool50
+      --csv "data/Amazon/valid/Video_Games_5_*11.csv" --info "data/Amazon/info/Video_Games_5_*.txt" --max_rows 5000 --out reports/late_fusion_games_ce_pool50
 Writes <out>.csv (metrics per alpha) and <out>.npz (alphas, order[n_alpha, n_rows, 10] = indices into the pool, pool titles).
 """
 import glob
@@ -55,7 +55,7 @@ def evaluate_orders(order, titles, targets, ks=(5, 10)):
     return hr_ndcg_from_ranks(ranks, ks)
 
 
-def main(rln, logits, csv, info, max_rows=None, out='reports/fusion', alphas=None):
+def main(rln, logits, csv, info, max_rows=None, out='reports/late_fusion', alphas=None):
     csv, info = glob.glob(csv)[0], glob.glob(info)[0]
     if alphas is None:
         alphas = DEFAULT_ALPHAS

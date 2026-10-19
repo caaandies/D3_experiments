@@ -1,0 +1,9 @@
+rows,5000
+HR@10 of the LLM (RLN-10),0.0856
+HR@10 of SASRec alone (by title),0.0854
+HR@10 of the union of the two lists (20 titles),0.1184
+hit by both,263
+hit by the LLM only,165
+hit by SASRec only,164
+hit by neither,4408
+mean number of shared titles,2.766

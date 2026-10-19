@@ -1,76 +1,58 @@
 # Experiment log
 
-Entries are grouped into four blocks. **S** reproduces the paper (EMNLP 2024, arXiv 2406.14900) and the authors' repository.
-**C** checks our own pipeline; these checks are not in the paper. **M** (decoding fusion vs late fusion) and **H** (diversity
-of decoding variants) are our own questions. Every entry asks one question and draws a conclusion about that question only.
-Broader questions are listed, without verdicts, under "Open questions" at the end. The log before this restructure
-(entries E1-E8) is in git commit `5bc4999`; the table below maps the old entries to the new ones.
+Results of our experiments on the D3 paper ("Decoding Matters", EMNLP 2024, arXiv 2406.14900); the code is in `DecodingMatters/`.
+The entries form four blocks: **A** reproduces the paper and the authors' repository; **B** checks our own pipeline (not in the
+paper); **C** (decoding fusion vs late fusion) and **D** (diversity of decoding variants) are our own questions. Entries are
+numbered A.1, A.2, ...; "D3" without a dot is the paper's method. Every entry asks one question and draws a conclusion about that
+question only. Broader questions are listed, without verdicts, under "Open questions" at the end.
 
 Entry template: Question / Why / Comparison (each pair differs in exactly one component) / Setup / Result / Conclusion /
-Caveats and not done / Source. Compute facts (run times, memory) live in `DecodingMatters/CLAUDE.md`, not here.
+Caveats / Source. Paths in Setup and Source are relative to `DecodingMatters/`; all Games runs are made by `games_runs.sh` (stage
+named in Setup). Compute facts (run times, memory) live in `DecodingMatters/CLAUDE.md`, not here.
 
-## Status (2026-10-18)
-| Entry | Question | Data | Status |
+## Overview (2026-10-19)
+| Entry | Question | Data | Main result |
 |---|---|---|---|
-| S1 | our data match the paper | six datasets | done |
-| S2 | the paper's SASRec (BCE) | six datasets, test | done |
-| S3 | released LLM checkpoints vs the README | five datasets, 5000 test rows; Sports full test | done; Toys unresolved |
-| S4 | the paper's ablation (Table 2): RLN and the assistant | Games, valid + test; CE- and BCE-SASRec | done |
-| S5 | the paper's diversity claim for the assistant (Fig. 2) | Games, valid + test; CE- and BCE-SASRec | done |
-| C1 | memorisation / leak probe of the LLM | Sports (loss); five datasets (train rows) | done |
-| C2 | our D3 implementation | Games, 24-500 valid rows | done |
-| C3 | our assistant: CE-SASRec | six datasets, test | done |
-| M1 | late fusion of the LLM's own list | Games, valid + test | done |
-| M2 | decoding fusion vs late fusion at equal width | Games, valid + test | done; widths 20-50 only at alpha 0.7 |
-| M3 | how complementary the LLM's and SASRec's top-10 lists are | Games, valid + test | done |
-| H1 | removing length normalisation and list diversity | Games, valid + test | done |
-| H2 | the assistant and list diversity under RLN | Games, valid + test | done |
-| H3 | diverse beam search | Games, valid + test | done |
-| H4 | MMR over the LLM pool | Games, valid + test | done |
-
-| Old entry | New place |
-|---|---|
-| E1 baseline reproduction, Sports | S3 |
-| E2 SASRec CE vs BCE, Sports | S2 (BCE), C3 (CE) |
-| E3 memorisation / leak probe | C1 |
-| E4 SASRec on six datasets | S2 (BCE column), C3 (CE column) |
-| E5 released checkpoints vs README | S3; its train-row column -> C1 |
-| E6 pilot facts | C2 |
-| E6 terms and notation, diversity measures | Terms and notation |
-| E6 test confirmation | split up: each entry carries its own test numbers (S4, M1-M3, H2) |
-| E6 D3 alpha grid (accuracy) | S4 (D3 row), M2 |
-| E6 late fusion, pools 10 and 50 | M1 |
-| E6 D3 with 50 beams | M2 |
-| E6 oracle | M3 (without "upper bound" and gap shares) |
-| E6 diversity, homogeneity slice | H2 |
-| E6 side result (LN vs RLN diversity, test) | H1 |
-| E6 controls (another row's SASRec, popularity), BCE late fusion | removed |
-| E6 other slices, ranking/search decomposition, fine alpha table, deeper ranks, readings, conclusion | removed |
-| E7 diverse beam search | H3 |
-| E8 stage 1 accuracy / diversity | S4 / S5, H1 |
-| E8 stage 2 plan | removed |
+| A.1 | do our data match the paper? | six datasets | item counts equal the paper's Table 5 |
+| A.2 | the paper's SASRec (BCE) | six datasets, test | HR@10 at the paper's level, NDCG@10 below it on all six |
+| A.3 | released LLM checkpoints vs the README | five datasets, 5000 test rows; Sports full test | the README reports RLN decoding; Toys matches neither decoding |
+| A.4 | the paper's ablation (Table 2): RLN and the assistant | Games, valid + test; CE- and BCE-SASRec | RLN is the larger component; the CE assistant raises HR@10 on valid, not on test; the BCE assistant never raises it |
+| A.5 | the paper's diversity claim for the assistant (Fig. 2) | Games, valid + test; CE- and BCE-SASRec | with our measures neither assistant makes the lists less homogeneous |
+| B.1 | memorisation / leak probe of the LLM | Sports (loss); five datasets (train rows) | the checkpoints memorise their training rows; test shows no inflation |
+| B.2 | our D3 implementation | Games, 24-500 valid rows | decoding fusion ranks finished titles exactly by the mixed score F, like late fusion |
+| B.3 | our assistant: CE-SASRec | six datasets, test | beats the paper's SASRec and our BCE-SASRec on all six |
+| C.1 | late fusion of the LLM's own list | Games, valid + test | LF-50 raises HR@10 at every alpha; reordering 10 titles or widening the beam alone does not |
+| C.2 | decoding fusion vs late fusion at equal width | Games, valid + test | DF beats LF at width 10 on valid (not on test); from width 30 on they differ by <= 0.0008 in HR@10 |
+| C.3 | how complementary the LLM's and SASRec's top-10 lists are | Games, valid + test | equal HR@10, but hits on different rows; about 3 of 10 titles shared |
+| D.1 | removing length normalisation and list diversity | Games, valid + test | RLN makes the lists much less homogeneous |
+| D.2 | the assistant and list diversity under RLN | Games, valid + test | DF-10 leaves BLEU unchanged and lowers category entropy; its gain is about 0 on the most homogeneous lists |
+| D.3 | diverse beam search | Games, valid + test | no configuration gains HR@10 |
+| D.4 | MMR over the LLM's 50-beam pool | Games, valid + test | HR@10 unchanged up to lambda 0.01, lower from 0.1 on; above DBS on category entropy, not on BLEU |
 
 ## Terms and notation
 - **Rows and samples.** A row is one (history of <= 10 items -> next item) pair. Valid sample = a fixed random 5000 rows of
-  valid (seed 0); test sample = the 5000 test rows of S3 (seed 0). Hits are matched by title: 3.5% of the Games items share
+  valid (seed 0); test sample = the 5000 test rows of A.3 (seed 0). Hits are matched by title: 3.5% of the Games items share
   a title, and the title trie sums their probabilities. Sports = Sports_and_Outdoors, Games = Video_Games.
 - **Metrics.** HR@K / NDCG@K; `dHR@10` = paired difference of HR@10 on the same rows; `[lo; hi]` = 95% percentile bootstrap
   interval over rows (B=2000, fixed seed).
-- **LLM** = released BIGRec checkpoint (Qwen2-0.5B). **SASRec** = our assistant, CE loss unless stated (C3); BCE is the
-  paper's loss (S2).
+- **LLM** = released BIGRec checkpoint (Qwen2-0.5B). **SASRec** = our assistant, CE loss unless stated (B.3); BCE is the
+  paper's loss (A.2).
 - **LLM-only decoding.** **LN-10** = the default beam search with length normalisation (`--length_penalty 1.0`), 10 beams.
-  **RLN-10 / RLN-50** = no length normalisation (`--length_penalty 0.0`), 10 / 50 beams. **RLN-50 top-10** = the first 10 of
-  the 50 beams in the LLM's own order.
+  **RLN-B** = no length normalisation (`--length_penalty 0.0`), B beams. **RLN-B top-10** = the first 10 of the B beams in the
+  LLM's own order.
 - **Mixed score** of a finished title y: `F(y) = alpha * log P_LLM(y | history) + (1 - alpha) * log p_SASRec(y)`. alpha is
   `--guidance_scale`, the weight of the LLM; alpha = 1 switches the assistant off. Not the paper's length-penalty "alpha" (Eq. 3).
 - **Decoding fusion, DF-B a=x**: the assistant is mixed into every step of a B-beam search with alpha = x, as in the
-  paper's D3. Without length normalisation the final score of a title is exactly F (C2). D3 = RLN + decoding fusion.
-  **DF-LN-B a=x** = decoding fusion with length normalisation.
+  paper's D3; DF-B keeps the first 10 of its B titles by F. Without length normalisation the final score of a title is exactly F
+  (B.2). D3 = RLN + decoding fusion = DF-10. **DF-LN-10 a=x** = decoding fusion with length normalisation.
 - **Late fusion, LF-B a=x**: take the B finished titles of an RLN-B run, compute F for each, keep the 10 best. The search
-  is not touched. In the csv and code the labels are `fuse10` / `fuse50` (earlier text called this "rerank").
-- **Paper's names (S4, S5):** Baseline = LN-10, -TFA = RLN-10, -RLN = DF-LN-10, D3 = DF-10; "+TFA" in Fig. 2 = DF-LN-10
+  is not touched.
+- **Paper's names (A.4, A.5):** Baseline = LN-10, -TFA = RLN-10, -RLN = DF-LN-10, D3 = DF-10; "+TFA" in Fig. 2 = DF-LN-10
   (our reading).
-- **DBS G x lambda**: HF group beam search, 10 beams in G groups, Hamming penalty lambda (H3).
+- **DBS G x lambda**: HF group beam search, 10 beams in G groups, Hamming penalty lambda (D.3).
+- **Run tags.** The raw per-row outputs are `output_dir/<category>/final_result_<split>_n<rows>_<tag>.json` (gitignored):
+  LN-10 `base`, RLN-10 `rln`, RLN-B `rln_b<B>`, DF-10 `d3_<ce|bce>_a<alpha>_t1.0`, DF-B `d3_ce_a<alpha>_b<B>_t1.0`, DF-LN-10
+  `d3ln_<ce|bce>_a<alpha>_t1.0`, DBS `dbs_g<G>_l<lambda>`.
 - **Diversity measures** (`code/diversity.py`; our operationalisation, the paper gives no formulas). Values are means over rows,
   without CIs.
   - `bleu`: mean pairwise smoothed BLEU-4 (add-one smoothing for n>1, no brevity penalty) between the first 5 Qwen tokens of
@@ -81,16 +63,16 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
   - `distinct`: distinct titles in the list (< 10 = duplicates).
   - `coverage`: distinct recommended items over all rows / catalogue size.
 
-# S. Reproduction of the paper and the authors' repository
+# A. Reproduction of the paper and the authors' repository
 
-## S1. Our data match the paper (2026-10-08)
+## A.1 Our data match the paper
 - Question: do our six prepared datasets match the paper's (Instruments, CDs, Games, Toys, Sports, Books)?
 - Why: every comparison with the paper assumes the same data.
 - Result: item counts equal Table 5 exactly; rows per split are Table 5 minus 1 (the paper probably counts the csv header; not
   verified). The table with the categories, windows and row counts is in `DecodingMatters/CLAUDE.md` ("Data facts").
-- Source: `DecodingMatters/prepare_data.sh`, `data/Amazon/{train,valid,test,info}`.
+- Source: `prepare_data.sh`, `data/Amazon/{train,valid,test,info}`.
 
-## S2. The paper's SASRec (BCE) on six datasets (2026-10-07, 2026-10-08)
+## A.2 The paper's SASRec (BCE) on six datasets
 - Question: does SASRec trained as in the paper (BCE, Sec. 6.1.4) reproduce the SASRec column of Table 1?
 - Why: the paper's assistant is "simply SASRec" with BCE; this fixes its quality.
 - Setup: grid lr {1e-2,1e-3,1e-4} x weight decay {0,1e-6,...,1e-2}, dropout 0.5, hidden 64, 2 blocks, 2 heads, batch 512
@@ -111,9 +93,9 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
 - Caveats: the paper's numbers are single runs with unknown tuning. On Sports the selected BCE config has a valid softmax
   cross-entropy of 10.75, above ln(16003) = 9.68 (3 of 18 BCE configs do, the others are 8.5-9.5): BCE scores are not
   calibrated for the softmax that `evaluate.py` applies to the assistant.
-- Source: `DecodingMatters/sasrec/runs/<category>_bce_grid.json`; logits `sasrec_logits/bce/<category>_{valid,test}.npy`.
+- Source: `sasrec/runs/<category>_bce_grid.json`; logits `sasrec_logits/bce/<category>_{valid,test}.npy`.
 
-## S3. Released LLM checkpoints vs the README (2026-10-07, 2026-10-09)
+## A.3 Released LLM checkpoints vs the README
 - Question: do the released BIGRec checkpoints reproduce the README table, and with which decoding?
 - Why: it fixes the LLM reference for everything else. The README is the only published result for these Qwen2-0.5B
   checkpoints; the paper's tables use Qwen1.5-1.8B.
@@ -141,18 +123,17 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
 - Source: `output_dir/<category>/final_result_test_n5000_{base,rln}.json`, `output_dir/Sports_and_Outdoors/final_result_test_base.json`;
   table: `python code/compare_readme.py --max_rows 5000 [--tag rln]`.
 
-## S4. The paper's ablation (Table 2) on Games: RLN and the assistant (CE: valid 2026-10-09 and 2026-10-13, test 2026-10-09, 2026-10-12 and 2026-10-18; BCE: 2026-10-18)
+## A.4 The paper's ablation (Table 2) on Games: RLN and the assistant
 - Question: on Games, how much do the two components of D3, removing length normalisation (RLN) and the assistant, each add to
   HR@10? These are the four rows of the paper's Table 2.
 - Why: this is the paper's own decomposition of D3. We reproduce it before asking our own questions about either component.
 - Comparison: Baseline = LN-10, -TFA (RLN only) = RLN-10, -RLN (assistant only) = DF-LN-10, D3 = DF-10. Effects: RLN
   (RLN-10 - LN-10), the assistant under LN (DF-LN-10 - LN-10), the assistant under RLN (DF-10 - RLN-10), their interaction, and RLN
-  with the assistant (DF-10 - DF-LN-10). The four rows are run with two assistants: CE-SASRec (ours, C3) and BCE-SASRec (the
-  paper's loss, S2); the runs without an assistant are shared.
+  with the assistant (DF-10 - DF-LN-10). The four rows are run with two assistants: CE-SASRec (ours, B.3) and BCE-SASRec (the
+  paper's loss, A.2); the runs without an assistant are shared.
 - Setup: Games, the valid and the test sample; 10 beams; temperature 1.0; alpha in {0.9, 0.7, 0.5, 0.3}, not tuned (the paper gives
-  no value of alpha); on test the same grid, no alpha is selected. Runs: `e6_stage1.sh` (RLN-10), `e6_stage2.sh` (DF-10), `e8_ln.sh`
-  (LN-10, DF-LN-10); test: `repro_baseline.sh` (LN-10, tag `base`), `e6_test.sh` (DF-10); `s4_m2_queue.sh` (DF-LN-10 with CE on test;
-  DF-10 and DF-LN-10 with BCE on both splits). Analysis: `code/analyze_e7_e8.py` (all cells and effects).
+  no value of alpha); on test the same grid, no alpha is selected. Runs: stages `llm` (LN-10, RLN-10; on test these are the runs of
+  A.3) and `df` (DF-10, DF-LN-10). Analysis: `code/analyze_ablation.py` (all cells and effects).
 - Result (HR@10 / NDCG@10):
 
 | assistant | split | decoding | no assistant | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -193,11 +174,11 @@ Caveats and not done / Source. Compute facts (run times, memory) live in `Decodi
   +0.0043 / +0.0008. On test all eight CE assistant effects on NDCG@10 include 0 (the closest to excluding it: -0.0032 [-0.0064; +0.0000],
   RLN, alpha 0.3). The BCE interaction and all NDCG@10 effects are in the csv.
 
-![The assistant under length normalisation and under RLN](DecodingMatters/reports/figures/e8_games_ln_vs_rln.png)
+![The assistant under length normalisation and under RLN](DecodingMatters/reports/figures/ablation_games_ln_vs_rln.png)
 
 Figure 1. Left: effect of the assistant on HR@10 against alpha, under length normalisation (DF-LN-10 - LN-10) and under RLN
 (DF-10 - RLN-10); bars = paired-bootstrap 95% CI. Right: within-list BLEU against alpha in both regimes, dashed = no assistant
-(used in S5, H1, H2). Games, valid, 5000 rows, CE-SASRec. In the legend "D3" = DF-10 and "D3-LN" = DF-LN-10.
+(used in A.5, D.1, D.2). Games, valid, 5000 rows, CE-SASRec.
 
 - Conclusion, CE-SASRec: RLN is the larger component on both splits (+0.0142 valid, +0.0124 test). On valid the assistant helps at
   every alpha under RLN and at alpha 0.5 and 0.3 under LN, and at alpha 0.7, 0.5 and 0.3 the four rows have the paper's order
@@ -210,19 +191,18 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 - Caveats: not a faithful reproduction: the Qwen2-0.5B checkpoint (the paper: Qwen1.5-1.8B), 5000-row samples, an alpha grid
   instead of a tuned alpha (alpha between 0.9 and 1 not run), one SASRec seed. `evaluate.py` turns the SASRec scores into
   probabilities with a softmax (T = 1). For the selected Games BCE-SASRec the valid NLL of that softmax is 9.36 nats, above the
-  uniform ln 11,037 = 9.31 (CE-SASRec: 8.51), so the BCE scores are not calibrated for this softmax (as on Sports, S2). Whether
+  uniform ln 11,037 = 9.31 (CE-SASRec: 8.51), so the BCE scores are not calibrated for this softmax (as on Sports, A.2). Whether
   the paper normalises the BCE scores in another way was not checked.
-- Source: `DecodingMatters/reports/e8_games_{ce,test_ce,bce,test_bce}_{accuracy,effects}.csv`, `e6_games_ce_accuracy.csv`;
-  NLL: `sasrec/runs/Video_Games_{bce,ce}_grid.json` (field `valid.NLL` of the selected config); runs
-  `output_dir/Video_Games/final_result_{valid,test}_n5000_{ln,base,rln,d3_<ce|bce>_a<alpha>_t1.0,d3ln_<ce|bce>_a<alpha>_t1.0}.json`.
+- Source: `reports/ablation_games{,_test}_{ce,bce}_{accuracy,effects}.csv`; NLL: `sasrec/runs/Video_Games_{bce,ce}_grid.json`
+  (field `valid.NLL` of the selected config); figure `code/figures.py`.
 
-## S5. The paper's diversity claim for the assistant (Fig. 2) on Games (CE valid 2026-10-13; CE test and BCE 2026-10-18)
+## A.5 The paper's diversity claim for the assistant (Fig. 2) on Games
 - Question: does adding the assistant to BIGRec's default decoding make the top-10 lists less homogeneous, as the paper's
   Fig. 2 ("+TFA") reports?
 - Why: the paper introduces the assistant to counter the homogeneity issue.
 - Comparison: BIGRec = LN-10 vs "+TFA" = DF-LN-10. We read "+TFA" as the assistant on the default decoding; the paper does not
   say whether RLN is on in Fig. 2.
-- Setup: the runs of S4 (valid and test samples, 10 beams), with CE-SASRec and with BCE-SASRec.
+- Setup: the runs of A.4 (valid and test samples, 10 beams), with CE-SASRec and with BCE-SASRec.
 - Result:
 
 | run | split | HR@10 | bleu | prefix_entropy | cat_entropy | hist_repeat | coverage |
@@ -253,8 +233,8 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 - Caveats: the measures differ from the paper's. Its Fig. 2 shows one measure, "entropy". The caption of its Fig. 4 calls it
   "the entropy of the overall recommendation categories", and the axis reaches 6, above the maximum of a within-list entropy of
   10 items (ln 10 = 2.30 nats, 3.32 bits). So it is probably computed over all recommendations at once; our measures are
-  within-list, except coverage. No CIs for the diversity measures. BCE: see the calibration caveat in S4.
-- Source: `DecodingMatters/reports/e8_games_{ce,test_ce,bce,test_bce}_diversity.csv`; analysis `code/analyze_e7_e8.py`.
+  within-list, except coverage. No CIs for the diversity measures. BCE: see the calibration caveat in A.4.
+- Source: `reports/ablation_games{,_test}_{ce,bce}_diversity.csv`; analysis `code/analyze_ablation.py`.
 
 ## Not reproduced from the paper
 - "+Temp" (temperature scaling of BIGRec's decoding): Table 1 and Fig. 2.
@@ -264,9 +244,9 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 - Tables 3-4: Llama3.1-8B, CID, Steam (Sec. 7.4); TIGER and the other baselines of Table 1.
 - Table 2 and Fig. 2 on the datasets other than Games.
 
-# C. Checks of our pipeline (not in the paper)
+# B. Checks of our pipeline (not in the paper)
 
-## C1. Memorisation / leak probe of the released LLM (2026-10-07, 2026-10-09)
+## B.1 Memorisation / leak probe of the released LLM
 - Question: does the released checkpoint memorise its training rows, and could our test rows be in its training data?
 - Why: test numbers are trustworthy only if test did not leak into fine-tuning.
 - Setup: teacher-forced loss of the target title (`code/row_loss.py`) and HR@10 by generation (LN-10) on random rows.
@@ -280,9 +260,9 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
   pre-training contamination cannot be checked.
 - Source: `code/row_loss.py`; `output_dir/<category>/final_result_train_n3000_base.json` (`repro_diag.sh`).
 
-## C2. Our D3 implementation (2026-10-09)
+## B.2 Our D3 implementation
 - Question: does our decoding fusion compute what the paper describes, and what exactly does it rank finished titles by?
-- Why: M2 compares decoding fusion with late fusion; that comparison is only clean if both rank by the same function.
+- Why: C.2 compares decoding fusion with late fusion; that comparison is only clean if both rank by the same function.
 - Result (Games valid, 24-500 rows):
   - alpha = 1 with a logits file equals RLN-only (`evaluate.py` returns early).
   - The score of a finished title in a DF run equals F = alpha * (its RLN-only score) + (1 - alpha) * log p_SASRec(title): max
@@ -294,15 +274,16 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
   - alpha = 0 recovers SASRec's own ranking: HR@10 0.090 vs 0.092 on 500 rows (the gap is the 10-beam approximation).
   - The `evaluate.py` refactor (memory-mapped logits, rows read before the softmax, `--num_beams`) and the group-beam-search
     changes leave the regular outputs identical.
-  - 4 of 250000 entries of the RLN-50 valid pool are unfinished hypotheses (64-token limit, not catalogue titles); they never
-    rank first.
+  - 4 of 250000 entries of the RLN-50 valid pool (7 on test) are unfinished hypotheses (64-token limit, not catalogue titles);
+    they never rank first.
 - Conclusion: DF and LF rank finished titles by the same function F. They differ only in which titles reach the final sort.
-- Source: `code/check_identity.py`, `code/LogitProcesser.py`; `output_dir/Video_Games/final_result_valid_n500_d3_ce_a0.0_t1.0.json`.
+- Source: `code/check_identity.py`, `code/LogitProcesser.py`; the alpha = 0 run on 500 valid rows (stage `check`); unfinished
+  hypotheses: `reports/mmr_games{,_test}_pool.csv`.
 
-## C3. Our assistant: CE-SASRec on six datasets (2026-10-07, 2026-10-08)
+## B.3 Our assistant: CE-SASRec on six datasets
 - Question: how good is SASRec trained with full-softmax cross-entropy (CE) instead of the paper's BCE?
-- Why: CE-SASRec is the assistant in all our runs (S4, S5, M, H). It is a deviation from the paper.
-- Setup: the grid of S2, the same selection on valid NDCG@10, one seed.
+- Why: CE-SASRec is the assistant in blocks C and D and one of the two assistants in A.4 and A.5. It is a deviation from the paper.
+- Setup: the grid of A.2, the same selection on valid NDCG@10, one seed.
 - Result (test HR@10 / NDCG@10):
 
 | Dataset | CE (ours) | Paper SASRec |
@@ -314,25 +295,26 @@ Figure 1. Left: effect of the assistant on HR@10 against alpha, under length nor
 | Sports | 0.1165 / 0.0903 | 0.0866 / 0.0725 |
 | Books | 0.0368 / 0.0203 | 0.0226 / 0.0123 |
 
-- Conclusion: CE beats the paper's SASRec on all six datasets (HR@10 +29..+64%, NDCG@10 +24..+65%) and our BCE-SASRec (S2) on all six.
+- Conclusion: CE beats the paper's SASRec on all six datasets (HR@10 +29..+64%, NDCG@10 +24..+65%) and our BCE-SASRec (A.2) on all six.
 - Caveats: the selected CE lr is the grid's lower edge (1e-4) on 5 of 6 datasets, so a smaller lr could be better (the paper's grid
   has the same edge). Weight decay >= 1e-3 hurts both losses. On Sports, CE lr 1e-4 wd 1e-3 has a lower valid CE (7.77 vs 7.97)
   than the selected config at about the same NDCG.
-- Source: `DecodingMatters/sasrec/runs/<category>_ce_grid.json`; logits `sasrec_logits/ce/<category>_{valid,test}.npy`.
+- Source: `sasrec/runs/<category>_ce_grid.json`; logits `sasrec_logits/ce/<category>_{valid,test}.npy`.
 
-# M. Decoding fusion vs late fusion
+# C. Decoding fusion vs late fusion
 
-Common setup for M1-M3: Games, the valid and test samples (5000 rows each), CE-SASRec, RLN, alpha in {0.9, 0.7, 0.5, 0.3}, one
+Common setup for C.1-C.3: Games, the valid and test samples (5000 rows each), CE-SASRec, RLN, alpha in {0.9, 0.7, 0.5, 0.3}, one
 seed. The arms form a grid of width {10, 50} x method {LLM order, late fusion, decoding fusion}; each comparison below changes one
-of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze_e6.py`, `code/late_fusion.py`, `code/analyze_width.py`.
+of the two. C.2 adds widths 20, 30 and 40 (alpha 0.7). Analysis: `code/late_fusion.py` (LF), `code/analyze_fusion.py`,
+`code/analyze_width.py`.
 
-## M1. Late fusion of the LLM's own list (valid 2026-10-09, test 2026-10-12)
+## C.1 Late fusion of the LLM's own list
 - Question: how much does late fusion change HR@10 and NDCG@10 without touching the search? Late fusion sorts the LLM's own
   finished titles by F and keeps 10.
-- Why: it is the simplest way to combine the two models, and the reference for M2. The paper reports no such baseline.
+- Why: it is the simplest way to combine the two models, and the reference for C.2. The paper reports no such baseline.
 - Comparison: (a) LF-10 - RLN-10: the same 10 titles, only the order changes, so HR@10 is identical by construction; (b) LF-50 -
   RLN-50 top-10: the same 50 candidates, F order vs the LLM's order; (c) width without the assistant: RLN-50 top-10 - RLN-10.
-- Setup: LF is computed post hoc from the saved RLN-10 and RLN-50 outputs (`e6_stage1.sh`; test `e6_test.sh`).
+- Setup: LF is computed by `code/late_fusion.py` from the saved RLN-10 and RLN-50 runs (stages `llm` and `width`).
 - Result:
 
 | comparison | split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -353,20 +335,19 @@ of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze
   does not (CIs include 0).
 - Caveats: one dataset, one SASRec seed. On a fine alpha grid (csv) LF-50's HR@10 on valid stays at 0.114-0.117 for alpha 0.2-0.75:
   a plateau, not a sharp optimum.
-- Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition}.csv` (labels `fuse10`, `fuse50`),
-  `fusion_games{,_test}_ce_pool{10,50}.{csv,npz}` (fine alpha grid).
+- Source: `reports/fusion_games{,_test}_ce_{accuracy,effects}.csv`, `reports/late_fusion_games{,_test}_ce_pool{10,50}.{csv,npz}`
+  (fine alpha grid).
 
-## M2. Decoding fusion vs late fusion at equal width (valid 2026-10-09, 2026-10-12 and 2026-10-18; test 2026-10-12, 2026-10-13 and 2026-10-18)
+## C.2 Decoding fusion vs late fusion at equal width
 - Question: with the same number of beams, does mixing SASRec into the beam search (DF) give a better top-10 than late fusion of
   the LLM's own beams (LF)? How does the difference depend on the width?
-- Why: by C2 both rank finished titles by the same F, so the only difference is which titles the search keeps. This is the part
+- Why: by B.2 both rank finished titles by the same F, so the only difference is which titles the search keeps. This is the part
   of D3 that is specific to decoding.
 - Comparison: DF-10 - LF-10 (four alphas); DF-50 - LF-50 (alpha 0.7); DF-B - LF-B for B in {10, 20, 30, 40, 50} (alpha 0.7,
   valid and test).
   Context: the width effect within DF, DF-50 - DF-10 (alpha 0.7).
-- Setup: DF-10 from `e6_stage2.sh` / `e6_test.sh`; DF-50 from `e6_d3_b50.sh` (tag `d3_ce_a0.7_b50_t1.0`, its first 10 of 50 by F).
-  Alpha 0.7 was chosen for width 50 because the LF-50 maximum is there on both splits. Widths 20, 30 and 40: `s4_m2_queue.sh`, stages 3
-  and 5 (tags `rln_b<B>` and `d3_ce_a0.7_b<B>_t1.0`); LF-B from `code/late_fusion.py` on `rln_b<B>`; DF-B = the first 10 of its B by F.
+- Setup: DF-10 from stage `df`; RLN-B and DF-B for B = 20, 30, 40, 50 from stage `width`; LF-B = `code/late_fusion.py` on RLN-B;
+  DF-B = the first 10 of its B titles by F. Alpha 0.7 was chosen for widths 20-50 because the LF-50 maximum is there on both splits.
 - Result:
 
 | comparison | split | alpha=0.9 | alpha=0.7 | alpha=0.5 | alpha=0.3 |
@@ -402,7 +383,7 @@ of the two. M2 adds widths 20 and 30 (valid, alpha 0.7). Analysis: `code/analyze
 | 40 | test | 0.0956 / 0.0568 | 0.0964 / 0.0571 | 0.0878 / 0.0543 | -0.0008 [-0.0024; +0.0006] | -0.0003 [-0.0008; +0.0002] | 97.1% |
 | 50 | test | 0.0960 / 0.0570 | 0.0966 / 0.0572 | 0.0878 / 0.0543 | -0.0006 [-0.0014; +0.0000] | -0.0003 [-0.0005; -0.0000] | 98.1% |
 
-![Decoding fusion vs late fusion against the beam width](DecodingMatters/reports/figures/m2_games_width.png)
+![Decoding fusion vs late fusion against the beam width](DecodingMatters/reports/figures/fusion_games_width.png)
 
 Figure 2. DF-B - LF-B against the beam width B, in HR@10 (left) and NDCG@10 (right), on valid and on test (points shifted
 slightly along x); the same rows within a split; bars = paired-bootstrap 95% CI. Games, 5000 rows per split, CE-SASRec, alpha 0.7,
@@ -418,11 +399,10 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
   top-10 titles that the LLM alone also finds with the same width rises from 71.6% to 98.5% (valid) and from 70.2% to 98.1% (test).
 - Caveats: widths 20-50 only at alpha 0.7; widths below 10 and above 50 not run; one row sample per split. LF-B needs a B-beam LLM
   run, DF-10 does not.
-- Source: `DecodingMatters/reports/e6_games{,_test}_ce_{accuracy,decomposition,hits}.csv` (decomposition columns
-  "search vs fuse10 (D3-fuse10)" and "equal width: D3-50 top10 - fuse50"); width: `m2_games{,_test}_ce_width.csv`
-  (`code/analyze_width.py`), `fusion_games{,_test}_ce_pool{20,30,40}.{csv,npz}`; figure `code/plot_m2_width.py`.
+- Source: `reports/fusion_games{,_test}_ce_{accuracy,effects,hits}.csv`; width: `reports/fusion_games{,_test}_ce_width.csv`
+  (`code/analyze_width.py`), `reports/late_fusion_games{,_test}_ce_pool{20,30,40}.{csv,npz}`; figure `code/figures.py`.
 
-## M3. How complementary are the LLM's and SASRec's top-10 lists? (valid 2026-10-09, test 2026-10-12)
+## C.3 How complementary are the LLM's and SASRec's top-10 lists?
 - Question: on how many rows does only one of the two models hit, and how much do their top-10 lists overlap?
 - Why: a combination of the two models can gain only where they are right on different rows.
 - Setup: the RLN-10 list vs SASRec's own top-10 over all titles (items sharing a title merged), same rows.
@@ -443,13 +423,13 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
   valid, 165 + 164 on test) outnumber the rows hit by both (340, 263), and the two lists share about 3 of 10 titles.
 - Caveats: the union is a 20-title list. It bounds only a per-row choice between the two lists, not LF or DF, which also take titles
   beyond both top-10s. SASRec alone was not compared with LF and DF as a paired arm.
-- Source: `DecodingMatters/reports/e6_games{,_test}_ce_oracle.csv`.
+- Source: `reports/fusion_games{,_test}_ce_overlap.csv`.
 
-# H. Diversity of decoding variants
+# D. Diversity of decoding variants
 
-## H1. Removing length normalisation and list diversity (valid 2026-10-13, test 2026-10-09)
+## D.1 Removing length normalisation and list diversity
 - Question: how does removing length normalisation alone (no assistant) change the homogeneity of the top-10 lists?
-- Why: RLN is the larger of D3's two components in accuracy (S4). Any diversity comparison of D3 with the default decoding includes it.
+- Why: RLN is the larger of D3's two components in accuracy (A.4). Any diversity comparison of D3 with the default decoding includes it.
 - Comparison: RLN-10 vs LN-10.
 - Result:
 
@@ -457,19 +437,18 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
 |---|---|---|---|---|---|---|---|
 | LN-10 | valid | 0.0882 | 0.250 | 1.720 | 0.741 | 0.086 | 0.317 |
 | RLN-10 | valid | 0.1024 | 0.166 | 2.068 | 0.772 | 0.103 | 0.334 |
-| LN-10 | test | 0.0732 | 0.250 | 1.72 | 0.76 | 0.079 | 0.330 |
-| RLN-10 | test | 0.0856 | 0.165 | 2.07 | 0.78 | 0.097 | 0.351 |
+| LN-10 | test | 0.0732 | 0.250 | 1.720 | 0.760 | 0.079 | 0.330 |
+| RLN-10 | test | 0.0856 | 0.165 | 2.072 | 0.783 | 0.097 | 0.351 |
 
 - Conclusion: removing length normalisation makes the lists much less homogeneous (BLEU 0.250 -> 0.166 / 0.165, prefix entropy
   1.720 -> 2.068 on valid). Category entropy, history repeats and coverage rise slightly.
-- Caveats: our measures (Terms). The test numbers of LN-10 have no committed csv (computed with `code/diversity.py` on
-  `final_result_test_n5000_base.json`).
-- Source: `DecodingMatters/reports/e8_games_ce_diversity.csv` (valid), `e6_games_test_ce_diversity.csv` (RLN-10, test).
+- Caveats: our measures (Terms); no CIs for the diversity measures.
+- Source: `reports/ablation_games{,_test}_ce_diversity.csv`.
 
-## H2. The assistant and list diversity under RLN (valid 2026-10-09 and 2026-10-12; test 2026-10-12 and 2026-10-13)
+## D.2 The assistant and list diversity under RLN
 - Question: under RLN, do decoding fusion and late fusion make the top-10 less homogeneous? Is DF's accuracy gain concentrated
   on homogeneous lists?
-- Why: the paper attributes the assistant's effect to countering homogeneity (Sec. 5). S5 checks this under length normalisation;
+- Why: the paper attributes the assistant's effect to countering homogeneity (Sec. 5). A.5 checks this under length normalisation;
   here we check it under RLN, the setting of D3.
 - Comparison: DF-10 vs RLN-10 (the assistant in a 10-beam search); LF-50 and DF-50 vs RLN-50 top-10 (the same 50 LLM candidates).
   Slice: DF-10 - RLN-10 in HR@10 by tercile of the within-list BLEU of the RLN-10 list (fixed in advance).
@@ -510,19 +489,23 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
 
 | split, alpha | most diverse lists | middle | most homogeneous lists |
 |---|---|---|---|
-| valid, 0.7 | +0.0108 [+0.0030; +0.0192] | +0.0096 [+0.0024; +0.0168] | +0.0012 [-0.0060; +0.0084] |
-| valid, 0.5 | +0.0108 [+0.0006; +0.0216] | +0.0144 [+0.0060; +0.0234] | +0.0012 [-0.0078; +0.0102] |
-| test, 0.7 | +0.0084 [+0.0006; +0.0162] | +0.0000 [-0.0066; +0.0060] | +0.0006 [-0.0072; +0.0078] |
-| test, 0.5 | +0.0096 [-0.0006; +0.0192] | -0.0024 [-0.0102; +0.0060] | +0.0042 [-0.0054; +0.0132] |
+| valid, 0.9 | +0.0060 [+0.0012; +0.0114] | +0.0042 [+0.0006; +0.0084] | +0.0000 [-0.0048; +0.0048] |
+| valid, 0.7 | +0.0108 [+0.0030; +0.0192] | +0.0096 [+0.0024; +0.0168] | +0.0012 [-0.0060; +0.0090] |
+| valid, 0.5 | +0.0108 [+0.0012; +0.0216] | +0.0144 [+0.0048; +0.0234] | +0.0012 [-0.0084; +0.0108] |
+| valid, 0.3 | +0.0054 [-0.0054; +0.0174] | +0.0174 [+0.0072; +0.0288] | +0.0000 [-0.0114; +0.0114] |
+| test, 0.9 | +0.0036 [-0.0012; +0.0084] | -0.0018 [-0.0054; +0.0018] | +0.0000 [-0.0042; +0.0042] |
+| test, 0.7 | +0.0084 [+0.0006; +0.0162] | +0.0000 [-0.0066; +0.0060] | +0.0006 [-0.0072; +0.0084] |
+| test, 0.5 | +0.0096 [+0.0006; +0.0192] | -0.0024 [-0.0102; +0.0054] | +0.0042 [-0.0048; +0.0138] |
+| test, 0.3 | +0.0072 [-0.0036; +0.0180] | -0.0066 [-0.0156; +0.0024] | +0.0006 [-0.0102; +0.0114] |
 
 - Conclusion: DF-10 leaves BLEU and prefix entropy almost unchanged against RLN-10 on both splits, lowers category entropy and
   coverage and raises history repeats. Against RLN-50 top-10, LF-50 and DF-50 lower BLEU a little (valid 0.141 -> 0.128-0.139) but
   also lower category entropy (0.733 -> 0.658-0.707). DF-10's HR@10 gain is not concentrated on the most homogeneous RLN-10 lists:
-  it is about 0 there on both splits.
+  there it is +0.0000 to +0.0042 at every alpha on both splits, all CIs including 0.
 - Caveats: our measures; diversity values without CIs; one dataset, one SASRec seed.
-- Source: `DecodingMatters/reports/e6_games{,_test}_ce_{diversity,slices}.csv`.
+- Source: `reports/fusion_games{,_test}_ce_{diversity,slices}.csv`.
 
-## H3. Diverse beam search: what does forced diversity do to accuracy? (valid 2026-10-09, 2026-10-13 and 2026-10-19; test 2026-10-19)
+## D.3 Diverse beam search: what does forced diversity do to accuracy?
 - Question: if we force within-list diversity in the LLM's own decoding (no assistant), does HR@10 rise or fall?
 - Why: the paper links homogeneity to lost accuracy. Forcing diversity directly tests whether diversity as such buys accuracy. The
   paper cites diverse beam search (DBS, Vijayakumar et al. 2016) but compares only temperature.
@@ -534,7 +517,7 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
   applies); the 10 returned titles are sorted by the penalised score. Code: `LogitProcesser.py` counts decoding steps per group
   (calls // groups), uses the group size as the row block and does not re-normalise the already penalised scores; `evaluate.py
   --num_beam_groups --diversity_penalty` (per-token `predict_seq_score` is not filled in this mode). Checked on 24 rows: 10 catalogue
-  titles per row, regular path unchanged. Drivers `e7_dbs.sh` (valid), `h3_queue.sh` (controls, test); tag `dbs_g<groups>_l<lambda>`.
+  titles per row, regular path unchanged. Runs: stage `dbs`.
   Control: transformers refuses lambda = 0 with groups (the groups would be identical), so the control is lambda = 1e-4 in the same
   code path. With lambda = 0 the G groups are G identical beam searches with 10/G beams, so the list holds each of 10/G titles G
   times. Check (`code/check_dbs_lambda0.py`): the lambda = 1e-4 lists equal the plain RLN run with 10/G beams, each title repeated G
@@ -569,7 +552,7 @@ RLN. The HR@10 and NDCG@10 of every arm are in the table above.
 | G=10 (10x1), lambda=1.0 | test | 0.0658 / 0.0299 | -0.0198 [-0.0256; -0.0140] | +0.0430 [+0.0374; +0.0490] | 0.084 | 2.205 | 9.592 | 0.964 | 0.297 |
 | G=10 (10x1), lambda=2.0 | test | 0.0576 / 0.0321 | -0.0280 [-0.0344; -0.0220] | +0.0348 [+0.0294; +0.0402] | 0.052 | 2.286 | 9.934 | 1.074 | 0.292 |
 
-![HR@10 against list diversity: diverse beam search, decoding fusion and late fusion](DecodingMatters/reports/figures/e7_games_dbs_hr_vs_diversity.png)
+![HR@10 against list diversity: diverse beam search, decoding fusion and late fusion](DecodingMatters/reports/figures/dbs_games_hr_vs_diversity.png)
 
 Figure 3. HR@10 against within-list BLEU (left, x axis reversed so that more diverse is to the right) and category entropy (right) for
 the seven DBS configurations (purple; bars = paired-bootstrap 95% CI of the difference to RLN-10, drawn around RLN-10's HR@10), with
@@ -584,18 +567,18 @@ DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference poin
   0.0762, valid) because the titles are ordered across groups by the penalised score, so the LLM's best title is no longer ranked first.
 - Caveats: one dataset, the LLM without assistant, only the Hamming penalty of HF's group beam search. The lambda = 1e-4 control is
   degenerate (duplicate titles), so (b) mostly measures how the penalty fills the duplicate slots with other titles; it does not
-  separate diversity from search. H4 compares diversity at fixed candidates.
-- Source: `DecodingMatters/reports/e7_games{,_test}_ce_{accuracy,diversity}.csv`; analysis `code/analyze_e7_e8.py`, check
-  `code/check_dbs_lambda0.py` (`h3_dbs_lambda0_check_{valid,test}.csv`), figure `code/plot_e7_e8.py`.
+  separate diversity from search. D.4 compares diversity at fixed candidates.
+- Source: `reports/dbs_games{,_test}_{accuracy,diversity}.csv`; analysis `code/analyze_dbs.py`, check `code/check_dbs_lambda0.py`
+  (`reports/dbs_games{,_test}_lambda0_check.csv`), figure `code/figures.py`.
 
-## H4. MMR over the LLM's 50-beam pool (valid and test, 2026-10-19)
+## D.4 MMR over the LLM's 50-beam pool
 - Question: if the 10 titles are chosen from the LLM's own 50-beam pool by maximal marginal relevance (MMR: relevance minus
-  similarity to the titles already chosen), how do HR@10 and list diversity change? Where does MMR lie against DBS (H3) at equal
+  similarity to the titles already chosen), how do HR@10 and list diversity change? Where does MMR lie against DBS (D.3) at equal
   diversity?
 - Why: the candidates are those of one fixed LLM run; only the diversity term varies. This separates diversity from the search,
-  which H3 cannot do. It needs no GPU run.
+  which D.3 cannot do. It needs no GPU run.
 - Comparison: MMR at lambda vs lambda = 0 (= RLN-50 top-10: the same pool and relevance, no diversity term). Context: the DBS
-  configurations of H3 on the same diversity axes.
+  configurations of D.3 on the same diversity axes.
 - Setup: pool = the RLN-50 run (tag `rln_b50`). Relevance = softmax of the LLM sequence log-probs inside the pool. Similarity = cosine
   of the CE-SASRec item embeddings (the configuration selected on valid), centred on the catalogue mean because the raw embeddings
   share a common direction (`code/mmr.py`); a title shared by several items gets the mean of their unit vectors. Greedy MMR: first
@@ -622,11 +605,11 @@ DF-10 and LF-50 (alpha 0.9 ... 0.3) and RLN-10 / RLN-50 top-10 as reference poin
 | 0.3 | test | 0.0548 / 0.0383 | -0.0330 [-0.0394; -0.0268] | -0.0160 [-0.0188; -0.0134] | 0.098 | 2.209 | 1.159 | 0.060 | 0.434 | 0.216 |
 | 1 | test | 0.0438 / 0.0342 | -0.0440 [-0.0510; -0.0370] | -0.0201 [-0.0233; -0.0171] | 0.091 | 2.220 | 1.186 | 0.051 | 0.447 | 0.203 |
 
-![HR@10 against list diversity: MMR over the LLM pool and diverse beam search](DecodingMatters/reports/figures/h4_games_mmr_vs_dbs.png)
+![HR@10 against list diversity: MMR over the LLM pool and diverse beam search](DecodingMatters/reports/figures/mmr_games_vs_dbs.png)
 
 Figure 4. HR@10 against within-list BLEU (left, axis reversed) and category entropy (right), valid (top) and test (bottom). Blue: MMR
 over the 50 LLM beams, labels = lambda; bars = paired-bootstrap 95% CI of the difference to lambda = 0, drawn around its HR@10.
-Purple: the seven DBS configurations of H3; bars = CI of the difference to RLN-10. Black: RLN-10. Games, 5000 rows per split, LLM
+Purple: the seven DBS configurations of D.3; bars = CI of the difference to RLN-10. Black: RLN-10. Games, 5000 rows per split, LLM
 without assistant.
 
 - Conclusion: up to lambda = 0.01 MMR leaves HR@10 unchanged on both splits (within +-0.0006, CIs include 0) while category entropy
@@ -638,20 +621,20 @@ without assistant.
   and DBS reaches BLEU values (down to 0.055) that no MMR setting reaches (lowest 0.094).
 - Caveats: each method is favoured by one measure. The DBS penalty acts on tokens, close to the BLEU of the first tokens; the SASRec
   embeddings encode co-consumption, close to categories. The MMR pool comes from a 50-beam run (about five times the GPU time of a
-  10-beam run), and its lambda = 0 point is already above RLN-10 (0.1054 vs 0.1024, M1 (c), CI includes 0). One similarity, one
+  10-beam run), and its lambda = 0 point is already above RLN-10 (0.1054 vs 0.1024, C.1 (c), CI includes 0). One similarity, one
   relevance (the LLM alone), one pool; no CIs for the diversity measures.
-- Source: `DecodingMatters/reports/h4_games{,_test}_ce_mmr_{accuracy,diversity,pool}.csv`; `code/mmr.py`; figure `code/plot_h3_h4.py`.
+- Source: `reports/mmr_games{,_test}_{accuracy,diversity,pool}.csv`; `code/mmr.py`; figure `code/figures.py`.
 
 # Open questions (no conclusions yet)
-- SASRec alone as a paired arm against LF and DF: does the combination beat the better of the two models? (CPU only; M3 shows both
+- SASRec alone as a paired arm against LF and DF: does the combination beat the better of the two models? (CPU only; C.3 shows both
   models have the same HR@10 on Games.)
-- With BCE-SASRec the assistant lowers HR@10 (S4): how does the paper turn BCE scores into the assistant's probabilities, and does
+- With BCE-SASRec the assistant lowers HR@10 (A.4): how does the paper turn BCE scores into the assistant's probabilities, and does
   alpha between 0.9 and 1 change this?
-- DF - LF against the width at other alphas, below 10 and above 50 beams; the exact top-10 of F over the whole catalogue (M2).
+- DF - LF against the width at other alphas, below 10 and above 50 beams; the exact top-10 of F over the whole catalogue (C.2).
   A possible method for all of these at once: the LLM's log-probabilities over the whole title trie per row (one teacher-forced
   pass), then beam search of any width simulated on CPU; it must first reproduce the existing runs.
-- MMR with other similarities (categories, title text), over the late-fusion order (LF-50 plus diversity), or inside decoding (H4).
+- MMR with other similarities (categories, title text), over the late-fusion order (LF-50 plus diversity), or inside decoding (D.4).
 - Other datasets; several SASRec seeds.
-- The items of "Not reproduced from the paper" (S).
+- The items of "Not reproduced from the paper" (A).
 - Is the assistant's gain an ensemble of two models or a decoding effect? The entries above answer parts of this question; no
   overall verdict is drawn here.

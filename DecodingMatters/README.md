@@ -56,7 +56,7 @@ The results and the parameters of Qwen2-0.5B trained on five Amazon datasets are
 |Book|0.018|0.027|[link](https://huggingface.co/USTCbaokq/BIGRec_Books_0.5B)|
 
 Reproduction note (this fork): these numbers match decoding with `--length_penalty 0.0` (RLN) and no assistant, not the
-length-normalised `evaluate.sh` baseline, which is 3-7 standard errors lower on CDs and Games; see EXPERIMENTS.md (S3).
+length-normalised `evaluate.sh` baseline, which is 3-7 standard errors lower on CDs and Games; see EXPERIMENTS.md (A.3).
 
 
 If you're using this code in your research or applications, please cite our paper using this BibTeX:
